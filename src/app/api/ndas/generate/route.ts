@@ -6,7 +6,7 @@ import {
 } from "@/lib/supabase";
 import { buildFilledNdaDocx, BuildNdaDocxResult } from "@/lib/nda-generate";
 import { convertDocxToPdf } from "@/lib/pdf-convert";
-import { getRole } from "@/lib/auth";
+import { capabilities, getRole } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -94,12 +94,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
 
-  // The Word version is admin-only, regardless of what's requested — that's
-  // enforced here, not just hidden in the UI. Admins can get either format;
-  // everyone else always gets the PDF.
+  // The Word version is for content editors only, regardless of what's requested —
+  // that's enforced here, not just hidden in the UI. Editors can get either format;
+  // everyone else always gets the PDF (and RLS limits sales to their own investors).
   const role = await getRole(supabase, user.id);
 
-  if (role !== "admin") {
+  if (!capabilities(role).canEditContent) {
     return servePdf(supabase, id);
   }
 

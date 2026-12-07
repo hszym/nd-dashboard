@@ -12,14 +12,12 @@ import {
   DOCUMENT_TYPES,
   isRoundDocumentType,
 } from "@/lib/supabase";
-import { useRole } from "@/lib/useRole";
 import AmbientBackground from "@/components/AmbientBackground";
 import DealPager from "@/components/DealPager";
 
 export default function CaseDetailPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
-  const role = useRole();
   const [caseData, setCaseData] = useState<Case | null>(null);
   const [documents, setDocuments] = useState<CaseDocument[]>([]);
   const [rounds, setRounds] = useState<CaseRound[]>([]);
@@ -121,8 +119,8 @@ export default function CaseDetailPage() {
   const colors = (caseData?.brand_colors ?? []).map((c) => c.hex);
 
   let content: React.ReactNode;
-  if (loading || role === undefined) {
-    content = <p className="py-24 text-center text-sm text-slate-500">Loadingâ€¦</p>;
+  if (loading) {
+    content = <p className="py-24 text-center text-sm text-slate-500">Loading…</p>;
   } else if (notFound || !caseData) {
     content = (
       <div className="glass mx-auto mt-16 max-w-md rounded-[2rem] p-10 text-center text-slate-900">
@@ -138,7 +136,6 @@ export default function CaseDetailPage() {
         caseData={caseData}
         documents={documents}
         rounds={rounds}
-        role={role}
         onUpdateDocument={updateDocument}
         onReload={load}
         onDeleted={() => router.push("/")}

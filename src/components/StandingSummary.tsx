@@ -112,6 +112,7 @@ export function StandingDetail({
   lps,
   sales,
   showMoney,
+  showUnassigned = true,
 }: {
   caseData: Case;
   rounds: CaseRound[];
@@ -119,6 +120,8 @@ export function StandingDetail({
   /** The people who can sell: one column each in the investors table. */
   sales: TeamMember[];
   showMoney: boolean;
+  /** A salesperson only sees their own column (no "Unassigned"). */
+  showUnassigned?: boolean;
 }) {
   const s = compute(rounds, lps);
   const cur = currentRound(rounds);
@@ -129,7 +132,7 @@ export function StandingDetail({
   const unassigned = s.list.filter((l) => !l.sales_id || !salesIds.has(l.sales_id));
   const columns = [
     ...sales.map((m) => ({ key: m.id, label: m.name, test: (l: Nda) => l.sales_id === m.id })),
-    ...(unassigned.length > 0
+    ...(showUnassigned && unassigned.length > 0
       ? [{ key: "unassigned", label: "Unassigned", test: (l: Nda) => !l.sales_id || !salesIds.has(l.sales_id) }]
       : []),
   ];
@@ -199,7 +202,7 @@ export function StandingDetail({
             </tbody>
           </table>
         </div>
-        {sales.length === 0 && (
+        {sales.length === 0 && showUnassigned && (
           <p className="text-xs text-slate-400">
             No salesperson yet: an admin ticks “Can sell” for each of them in Users.
           </p>

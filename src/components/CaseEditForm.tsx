@@ -11,6 +11,8 @@ import {
   COMMON_CURRENCIES,
 } from "@/lib/supabase";
 import { createRound, deleteRound, updateRound } from "@/lib/rounds";
+import { isWorkspaceUrl } from "@/lib/utils";
+import { useViewer } from "@/lib/viewer";
 
 /** Edit form for a deal's information (moved from the old case page). */
 export default function CaseEditForm({
@@ -29,11 +31,17 @@ export default function CaseEditForm({
   onCancel: () => void;
   onDeleted: () => void;
 }) {
+  const { caps } = useViewer();
   const [draft, setDraft] = useState<Partial<Case>>(caseData);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function saveCase() {
+    const workspace = draft.workspace_url?.trim() || null;
+    if (workspace && !isWorkspaceUrl(workspace)) {
+      setError("The Workspace link must be a Claude artifact link (https://claude.ai/artifact/…).");
+      return;
+    }
     setSaving(true);
     setError(null);
     const { error } = await supabase
@@ -45,6 +53,7 @@ export default function CaseEditForm({
         stage: draft.stage,
         dd_stage: draft.dd_stage ?? "Not started",
         onedrive_url: draft.onedrive_url?.trim() || null,
+        workspace_url: workspace,
         notes: draft.notes || null,
       })
       .eq("id", caseData.id);
@@ -129,6 +138,19 @@ export default function CaseEditForm({
         </span>
       </Field>
 
+      <Field label="Workspace">
+        <input
+          className="input"
+          placeholder="https://claude.ai/artifact/…"
+          value={draft.workspace_url ?? ""}
+          onChange={(e) => setDraft({ ...draft, workspace_url: e.target.value })}
+        />
+        <span className="mt-1 block text-xs normal-case tracking-normal text-slate-400">
+          The deal&apos;s internal Workspace (00_README.md <code>workspace_url</code>). Shown to the deal
+          team only; share the artifact with the deal-team group, never the whole organization.
+        </span>
+      </Field>
+
       <Field label="Notes">
         <textarea
           className="input min-h-24"
@@ -157,12 +179,14 @@ export default function CaseEditForm({
             Cancel
           </button>
         </div>
-        <button
-          onClick={deleteCase}
-          className="text-xs text-slate-400 hover:text-red-500"
-        >
-          Delete deal
-        </button>
+        {caps.canCreateDeals && (
+          <button
+            onClick={deleteCase}
+            className="text-xs text-slate-400 hover:text-red-500"
+          >
+            Delete deal
+          </button>
+        )}
       </div>
     </div>
   );

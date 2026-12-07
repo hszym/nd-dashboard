@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 /**
- * Light modal sheet (bottom sheet on phones, centered card on larger screens).
+ * Light modal sheet (bottom sheet on phones, centered card on tablets, side panel on desktop).
  * Hosts the existing light-styled forms/lists on top of the dark deal page.
  */
 export default function Sheet({
@@ -35,7 +35,7 @@ export default function Sheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6 lg:items-stretch lg:justify-end lg:p-0"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -46,7 +46,7 @@ export default function Sheet({
         onClick={onClose}
         className="absolute inset-0 cursor-default bg-slate-950/55 backdrop-blur-sm"
       />
-      <div className="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-[2rem] bg-white text-slate-900 shadow-2xl sm:max-w-3xl sm:rounded-[2rem]">
+      <div className="relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-[2rem] bg-white text-slate-900 shadow-2xl sm:max-w-3xl sm:rounded-[2rem] lg:max-h-none lg:max-w-2xl lg:rounded-none lg:rounded-l-[2rem]">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
           <h2 className="text-base font-semibold tracking-tight">{title}</h2>
           <button

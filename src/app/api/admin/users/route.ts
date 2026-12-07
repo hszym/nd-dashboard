@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isValidRole, AdminUserRow } from "@/lib/auth";
-import { requireAdmin } from "@/lib/auth-server";
+import { isValidRole, roleAtOrBelow, AdminUserRow, Role } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth-server";
 import { createSupabaseAdminClient, generateTempPassword } from "@/lib/supabase-admin";
 
+const FORBIDDEN = { error: "Not allowed to manage users." };
+
 export async function GET() {
-  const caller = await requireAdmin();
+  const caller = await requireCapability("canManageUsers");
   if (!caller) {
-    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+    return NextResponse.json(FORBIDDEN, { status: 403 });
   }
 
   let adminClient;
@@ -41,7 +43,7 @@ export async function GET() {
       email: u.email ?? null,
       display_name: nameById.get(u.id) ?? null,
       can_sell: sellById.get(u.id) ?? false,
-      role: isValidRole(roleById.get(u.id)) ? (roleById.get(u.id) as "admin" | "team") : "team",
+      role: isValidRole(roleById.get(u.id)) ? (roleById.get(u.id) as Role) : "sales",
       created_at: u.created_at,
     }))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -50,9 +52,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const caller = await requireAdmin();
+  const caller = await requireCapability("canManageUsers");
   if (!caller) {
-    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+    return NextResponse.json(FORBIDDEN, { status: 403 });
   }
 
   const body = await request.json().catch(() => null);
@@ -62,6 +64,13 @@ export async function POST(request: NextRequest) {
   const canSell = body?.can_sell === true;
   if (!email || !isValidRole(role)) {
     return NextResponse.json({ error: "Missing or invalid email/role" }, { status: 400 });
+  }
+  // Only an admin can create another admin.
+  if (role === "admin" && caller.role !== "admin") {
+    return NextResponse.json({ error: "Only an admin can create an admin." }, { status: 403 });
+  }
+  if (!roleAtOrBelow(caller.role, role)) {
+    return NextResponse.json({ error: "You can't give a role above your own." }, { status: 403 });
   }
 
   let adminClient;
@@ -90,20 +99,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // New accounts default to "team" (and a name taken from the email) via the
-  // on_auth_user_created trigger — only touch them for admin or a chosen name.
-  const patch: Record<string, string | boolean> = {};
-  if (role === "admin") patch.role = "admin";
+  // The on_auth_user_created trigger made a "sales" profile (name taken from the
+  // email); always write the chosen role.
+  const patch: Record<string, string | boolean> = { role };
   if (displayName) patch.display_name = displayName;
   if (canSell) patch.can_sell = true;
-  if (Object.keys(patch).length) {
-    const { error: profileError } = await adminClient
-      .from("profiles")
-      .update(patch)
-      .eq("id", created.user.id);
-    if (profileError) {
-      return NextResponse.json({ error: profileError.message }, { status: 500 });
-    }
+  const { error: profileError } = await adminClient
+    .from("profiles")
+    .update(patch)
+    .eq("id", created.user.id);
+  if (profileError) {
+    return NextResponse.json({ error: profileError.message }, { status: 500 });
   }
 
   return NextResponse.json({ email, role, temporaryPassword });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { getRole } from "@/lib/auth";
+import { Capabilities, Role, capabilities, getRole } from "@/lib/auth";
 
 const PUBLIC_PATHS = ["/login", "/forgot-password", "/reset-password"];
 // Private single-use links LPs open without an account (the token in the URL
@@ -61,15 +61,21 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/account?forced=1", request.url));
   }
 
-  // Team members can't reach admin-only pages even by typing the URL.
+  // Pages a role can't use are unreachable even by typing the URL (the real role
+  // decides here; "view as" only changes what the pages render).
   const isAddLp = /^\/cases\/[^/]+\/track\/new\/?$/.test(pathname);
-  if (
-    pathname.startsWith("/cases/new") ||
-    pathname.startsWith("/users") ||
-    isAddLp
-  ) {
+  const rule: ((c: Capabilities, role: Role) => boolean) | null = pathname.startsWith("/cases/new")
+    ? (c) => c.canCreateDeals
+    : pathname.startsWith("/users")
+      ? (c) => c.canManageUsers
+      : isAddLp
+        ? (c, role) => c.canEditContent || role === "sales"
+        : pathname.startsWith("/tasks") || pathname.startsWith("/tokens")
+          ? (c) => c.seesTasks
+          : null;
+  if (rule) {
     const role = await getRole(supabase, user.id);
-    if (role === "team") {
+    if (!rule(capabilities(role), role)) {
       return NextResponse.redirect(new URL("/", request.url));
     }
   }

@@ -33,7 +33,7 @@ export interface AgentCaller {
 
 export type AgentAuthResult =
   | { ok: true; caller: AgentCaller }
-  | { ok: false; status: 401 | 503; error: string };
+  | { ok: false; status: 401 | 403 | 503; error: string };
 
 /**
  * Resolves the caller of an `/api/agent/*` request from `Authorization: Bearer nd_...`.
@@ -69,5 +69,10 @@ export async function requireAgent(request: NextRequest): Promise<AgentAuthResul
     .eq("id", data.id);
 
   const role = await getRole(admin, data.user_id);
+  // These routes use the service role (no RLS), so the sales restrictions would not hold:
+  // the deal-sync API is for the deal team only.
+  if (role === "sales") {
+    return { ok: false, status: 403, error: "The agent API is for the deal team." };
+  }
   return { ok: true, caller: { userId: data.user_id, role, admin } };
 }

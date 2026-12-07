@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAgent } from "@/lib/agent-auth";
+import { capabilities } from "@/lib/auth";
+import { isWorkspaceUrl } from "@/lib/utils";
 import { cleanHttpsUrl, resolveRound } from "@/lib/agent-documents";
 
-// A few descriptive fields of a deal and its intro email template, for Claude. Admin tokens only.
+// A few descriptive fields of a deal and its intro email template, for Claude. Editor tokens only.
 // mode "fill" (default) only writes fields that are empty today, so nothing a member typed is
 // overwritten; mode "set" overwrites the fields sent.
 
@@ -24,6 +26,12 @@ const money: Cleaner = (v) => {
 const FIELDS: Record<string, Cleaner> = {
   sector: text(120),
   website_url: (v) => cleanHttpsUrl(v),
+  // The deal's internal Workspace (00_README.md frontmatter `workspace_url`): a Claude artifact only.
+  workspace_url: (v) => {
+    if (v === null) return null;
+    const url = cleanHttpsUrl(v);
+    return typeof url === "string" && isWorkspaceUrl(url) ? url : undefined;
+  },
   intro_email_subject: text(300),
   intro_email_text: text(5000),
   intro_email_html: text(20000),
@@ -42,7 +50,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAgent(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   const { admin, role } = auth.caller;
-  if (role !== "admin") return NextResponse.json({ error: "Admin only." }, { status: 403 });
+  if (!capabilities(role).canEditContent) return NextResponse.json({ error: "Deal team editors only." }, { status: 403 });
 
   const body = await request.json().catch(() => null);
   const slug = typeof body?.slug === "string" ? body.slug : "";

@@ -8,10 +8,15 @@ import { emptyLpValues, LpValues, lpValuesToRow, validateLp } from "@/lib/lp";
 import LpFields, { LpField, LpSection } from "@/components/LpFields";
 import RequestFromLp from "@/components/RequestFromLp";
 import { TeamMember, loadSales } from "@/lib/tasks";
+import { useViewer } from "@/lib/viewer";
+import { CoverageResults } from "@/components/CoverageCheck";
 
 export default function AddLpPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
+  // A salesperson adds investors for themselves (RLS only lets them insert their own).
+  const { role, userId } = useViewer();
+  const isSales = role === "sales";
   const [caseData, setCaseData] = useState<Case | null>(null);
   const [notFound, setNotFound] = useState(false);
 
@@ -31,6 +36,11 @@ export default function AddLpPage() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the coverage check looks up while the form is filled in.
+  const investorName =
+    values.counterpartyType === "individual"
+      ? `${values.firstName} ${values.lastName}`.trim()
+      : values.companyName;
 
   useEffect(() => {
     let active = true;
@@ -71,7 +81,7 @@ export default function AddLpPage() {
         case_id: caseData.id,
         ...lpValuesToRow(values),
         lp_status: lpStatus,
-        sales_id: salesId || null,
+        sales_id: isSales ? userId : salesId || null,
         tier,
         signing_place: signingPlace.trim() || "Luxembourg",
         signing_date: signingDate,
@@ -130,18 +140,23 @@ export default function AddLpPage() {
         Adds an LP to {caseData.name} and creates their NDA.
       </p>
 
-      <div className="mt-6 space-y-4">
-        <RequestFromLp caseData={caseData} />
-      </div>
+      {!isSales && (
+        <>
+          <div className="mt-6 space-y-4">
+            <RequestFromLp caseData={caseData} />
+          </div>
 
-      <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
-        <span className="h-px flex-1 bg-slate-200" />
-        or enter the details yourself
-        <span className="h-px flex-1 bg-slate-200" />
-      </div>
+          <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            or enter the details yourself
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+        </>
+      )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className={`space-y-4 ${isSales ? "mt-6" : ""}`}>
         <LpFields values={values} onChange={setValues} strict={false} />
+        <CoverageResults query={investorName} compact currentDealSlug={caseData.slug} />
 
         <LpSection title="Pipeline">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -173,14 +188,18 @@ export default function AddLpPage() {
               </select>
             </LpField>
             <LpField label="Sales">
-              <select className="input" value={salesId} onChange={(e) => setSalesId(e.target.value)}>
-                <option value="">Nobody yet</option>
-                {sales.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+              {isSales ? (
+                <p className="py-2 text-sm text-slate-700">You</p>
+              ) : (
+                <select className="input" value={salesId} onChange={(e) => setSalesId(e.target.value)}>
+                  <option value="">Nobody yet</option>
+                  {sales.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </LpField>
           </div>
         </LpSection>

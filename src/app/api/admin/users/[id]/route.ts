@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isValidRole } from "@/lib/auth";
-import { requireAdmin } from "@/lib/auth-server";
+import { isValidRole, roleAtOrBelow } from "@/lib/auth";
+import { requireCapability, type Caller } from "@/lib/auth-server";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 
-async function countAdmins(adminClient: ReturnType<typeof createSupabaseAdminClient>) {
+type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
+
+async function countAdmins(adminClient: AdminClient) {
   const { count } = await adminClient
     .from("profiles")
     .select("id", { count: "exact", head: true })
@@ -11,26 +13,44 @@ async function countAdmins(adminClient: ReturnType<typeof createSupabaseAdminCli
   return count ?? 0;
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const caller = await requireAdmin();
-  if (!caller) {
-    return NextResponse.json({ error: "Admin only" }, { status: 403 });
-  }
-  const { id } = await params;
+async function targetRole(adminClient: AdminClient, id: string): Promise<string | null> {
+  const { data } = await adminClient.from("profiles").select("role").eq("id", id).maybeSingle();
+  return (data?.role as string | undefined) ?? null;
+}
 
-  const body = await request.json().catch(() => null);
+/** Non-admins who manage users can't change or remove an admin account. */
+function cannotTouch(caller: Caller, target: string | null): boolean {
+  return target === "admin" && caller.role !== "admin";
+}
 
-  let adminClient;
+function client(): AdminClient | NextResponse {
   try {
-    adminClient = createSupabaseAdminClient();
+    return createSupabaseAdminClient();
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Not configured" },
       { status: 500 }
     );
+  }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const caller = await requireCapability("canManageUsers");
+  if (!caller) {
+    return NextResponse.json({ error: "Not allowed to manage users." }, { status: 403 });
+  }
+  const { id } = await params;
+  const body = await request.json().catch(() => null);
+
+  const adminClient = client();
+  if (adminClient instanceof NextResponse) return adminClient;
+
+  const current = await targetRole(adminClient, id);
+  if (id !== caller.user.id && cannotTouch(caller, current)) {
+    return NextResponse.json({ error: "Only an admin can change an admin account." }, { status: 403 });
   }
 
   // Changing the display name (allowed for oneself too).
@@ -58,24 +78,21 @@ export async function PATCH(
 
   if (id === caller.user.id) {
     return NextResponse.json(
-      { error: "You can't change your own role — ask another admin to." },
+      { error: "You can't change your own role — ask an admin to." },
       { status: 400 }
     );
   }
 
-  if (role === "team") {
-    // Don't allow demoting the last remaining admin.
-    const { data: target } = await adminClient
-      .from("profiles")
-      .select("role")
-      .eq("id", id)
-      .maybeSingle();
-    if (target?.role === "admin" && (await countAdmins(adminClient)) <= 1) {
-      return NextResponse.json(
-        { error: "Can't remove the last admin." },
-        { status: 400 }
-      );
-    }
+  if (role === "admin" && caller.role !== "admin") {
+    return NextResponse.json({ error: "Only an admin can make someone an admin." }, { status: 403 });
+  }
+  if (!roleAtOrBelow(caller.role, role)) {
+    return NextResponse.json({ error: "You can't give a role above your own." }, { status: 403 });
+  }
+
+  // Don't allow demoting the last remaining admin.
+  if (current === "admin" && role !== "admin" && (await countAdmins(adminClient)) <= 1) {
+    return NextResponse.json({ error: "Can't remove the last admin." }, { status: 400 });
   }
 
   const { error } = await adminClient.from("profiles").update({ role }).eq("id", id);
@@ -89,35 +106,27 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const caller = await requireAdmin();
+  const caller = await requireCapability("canManageUsers");
   if (!caller) {
-    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+    return NextResponse.json({ error: "Not allowed to manage users." }, { status: 403 });
   }
   const { id } = await params;
 
   if (id === caller.user.id) {
     return NextResponse.json(
-      { error: "You can't delete your own account — ask another admin to." },
+      { error: "You can't delete your own account — ask an admin to." },
       { status: 400 }
     );
   }
 
-  let adminClient;
-  try {
-    adminClient = createSupabaseAdminClient();
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Not configured" },
-      { status: 500 }
-    );
-  }
+  const adminClient = client();
+  if (adminClient instanceof NextResponse) return adminClient;
 
-  const { data: target } = await adminClient
-    .from("profiles")
-    .select("role")
-    .eq("id", id)
-    .maybeSingle();
-  if (target?.role === "admin" && (await countAdmins(adminClient)) <= 1) {
+  const current = await targetRole(adminClient, id);
+  if (cannotTouch(caller, current)) {
+    return NextResponse.json({ error: "Only an admin can remove an admin account." }, { status: 403 });
+  }
+  if (current === "admin" && (await countAdmins(adminClient)) <= 1) {
     return NextResponse.json({ error: "Can't remove the last admin." }, { status: 400 });
   }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAgent } from "@/lib/agent-auth";
+import { capabilities } from "@/lib/auth";
 import {
   AGENT_ATTACHMENT_TYPES,
   CASE_FILES_BUCKET_NAME,
@@ -15,7 +16,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAgent(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   const { admin, role } = auth.caller;
-  if (role !== "admin") return NextResponse.json({ error: "Admin only." }, { status: 403 });
+  if (!capabilities(role).canEditContent) return NextResponse.json({ error: "Deal team editors only." }, { status: 403 });
 
   const body = await request.json().catch(() => null);
   const slug = typeof body?.slug === "string" ? body.slug : "";

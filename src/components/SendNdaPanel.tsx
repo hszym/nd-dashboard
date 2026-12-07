@@ -62,17 +62,17 @@ function ChoiceCard({
 /**
  * Create an LP or pick an existing one, then prepare the NDA email with the PDF already attached: the
  * device's share sheet where available (phones, tablets), otherwise an unsent
- * .eml for Outlook. Admins can then mark the NDA as Sent in one tap.
+ * .eml for Outlook. Those who manage the investor can then mark the NDA as Sent in one tap.
  */
 export default function SendNdaPanel({
   caseData,
   lps,
-  isAdmin,
+  canManage,
   onLpUpdated,
 }: {
   caseData: Case;
   lps: Nda[] | null;
-  isAdmin: boolean;
+  canManage: boolean;
   onLpUpdated?: (id: string, patch: Partial<Nda>) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -192,13 +192,13 @@ export default function SendNdaPanel({
   // First step: create a new LP, or send to one that already exists. With no
   // LPs yet there is nothing to pick, so only "create" is offered; people who
   // can't add LPs go straight to the list.
-  if (mode === "choose" && (lps.length === 0 || isAdmin)) {
+  if (mode === "choose" && (lps.length === 0 || canManage)) {
     return (
       <div className="space-y-3">
         <p className="text-sm text-slate-500">
           Who is this NDA for? It&apos;s generated from the LP&apos;s details.
         </p>
-        {isAdmin && (
+        {canManage && (
           <ChoiceCard
             href={createHref}
             icon="＋"
@@ -215,7 +215,7 @@ export default function SendNdaPanel({
           />
         ) : (
           <p className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
-            {isAdmin
+            {canManage
               ? "No LPs on this deal yet, so start by creating one."
               : "No LPs on this deal yet."}
           </p>
@@ -235,7 +235,7 @@ export default function SendNdaPanel({
 
   return (
     <div className="space-y-4">
-      {isAdmin && (
+      {canManage && (
         <button
           type="button"
           onClick={() => {
@@ -355,10 +355,10 @@ export default function SendNdaPanel({
 
           {notice && <p className="text-sm text-emerald-700">{notice}</p>}
 
-          {isAdmin && selected.status === "Draft" && (
+          {canManage && selected.status === "Draft" && (
             <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
               <p className="text-xs text-slate-500">
-                Once it&apos;s sent, mark it so the tracker stays up to date.
+                Once it&apos;s sent, mark it so the investor list stays up to date.
               </p>
               <button
                 type="button"

@@ -1,5 +1,6 @@
-import { getRole } from "@/lib/auth";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { redirect } from "next/navigation";
+import { getViewer } from "@/lib/auth-server";
+import { ViewerProvider } from "@/lib/viewer";
 import AppChrome from "@/components/AppChrome";
 
 export default async function AppLayout({
@@ -7,11 +8,14 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const role = user ? await getRole(supabase, user.id) : null;
+  // The proxy already sends signed-out visitors to /login; this covers a session
+  // that expired between the two.
+  const viewer = await getViewer();
+  if (!viewer) redirect("/login");
 
-  return <AppChrome role={role ?? null}>{children}</AppChrome>;
+  return (
+    <ViewerProvider viewer={viewer}>
+      <AppChrome>{children}</AppChrome>
+    </ViewerProvider>
+  );
 }

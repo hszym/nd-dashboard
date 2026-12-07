@@ -51,52 +51,39 @@ export async function currentUserId(): Promise<string | null> {
   return data.user?.id ?? null;
 }
 
-/** Open tasks: the signed-in person's own, and the unassigned questions anyone can take. */
-export async function loadTasks(
-  userId: string
-): Promise<{ mine: Task[]; toTake: Task[] }> {
+/**
+ * The task kinds the dashboard still shows. Open questions and tracker to-dos now live in
+ * each deal's Workspace; their rows are kept in the database but no longer listed here.
+ */
+const SHOWN_KINDS: TaskKind[] = ["document"];
+
+/** The signed-in person's open tasks (documents to provide). */
+export async function loadTasks(userId: string): Promise<Task[]> {
   const { data } = await supabase
     .from("my_open_tasks")
     .select("*")
-    .or(`assignee_id.eq.${userId},and(kind.eq.question,assignee_id.is.null)`)
+    .eq("assignee_id", userId)
+    .in("kind", SHOWN_KINDS)
     .order("due_date", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: false })
     .limit(2000);
-  const rows = (data ?? []) as Task[];
-  return {
-    mine: rows.filter((t) => t.assignee_id === userId),
-    toTake: rows.filter((t) => t.assignee_id === null),
-  };
+  return (data ?? []) as Task[];
 }
 
-/** Open tasks per deal (by case id): the person's own, and the questions nobody has taken yet. */
-export async function loadTaskCounts(
-  userId: string
-): Promise<{ mine: Record<string, number>; toTake: Record<string, number> }> {
+/** The person's open tasks per deal (by case id). */
+export async function loadTaskCounts(userId: string): Promise<Record<string, number>> {
   const { data } = await supabase
     .from("my_open_tasks")
-    .select("case_id, assignee_id")
-    .or(`assignee_id.eq.${userId},and(kind.eq.question,assignee_id.is.null)`)
+    .select("case_id")
+    .eq("assignee_id", userId)
+    .in("kind", SHOWN_KINDS)
     .limit(5000);
   const mine: Record<string, number> = {};
-  const toTake: Record<string, number> = {};
   for (const r of data ?? []) {
     const id = r.case_id as string | null;
-    if (!id) continue;
-    const bucket = r.assignee_id === userId ? mine : toTake;
-    bucket[id] = (bucket[id] ?? 0) + 1;
+    if (id) mine[id] = (mine[id] ?? 0) + 1;
   }
-  return { mine, toTake };
-}
-
-/**
- * Assigns a question. Deliberately leaves `md_synced_at` alone: the assignment is not
- * part of the deal's 00_README.md, so it must not hold the question back at the next sync.
- */
-export async function assignQuestion(id: string, assignee: string | null, due?: string | null) {
-  const patch: Record<string, unknown> = { assignee_id: assignee };
-  if (due !== undefined) patch.due_date = due;
-  return supabase.from("case_questions").update(patch).eq("id", id);
+  return mine;
 }
 
 /** Assigns a document through the database function (it only touches the assignment columns). */

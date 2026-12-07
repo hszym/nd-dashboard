@@ -1,20 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRole } from "@/lib/useRole";
-import { Role, AdminUserRow } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+import { Role, AdminUserRow, ROLES, capabilities, roleAtOrBelow } from "@/lib/auth";
+import { useViewer } from "@/lib/viewer";
 
 export default function UsersPage() {
-  const role = useRole();
+  // Managing users is a real action: it follows the signed-in person's own role, not "view as".
+  const { realRole: role, realUserId: currentUserId } = useViewer();
+  const isAdmin = role === "admin";
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  // Roles this person can hand out: never above their own, and admin only by an admin.
+  const grantable = ROLES.filter((r) => roleAtOrBelow(role, r.value) && (r.value !== "admin" || isAdmin));
 
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [newCanSell, setNewCanSell] = useState(false);
-  const [newRole, setNewRole] = useState<Role>("team");
+  const [newRole, setNewRole] = useState<Role>("sales");
   const [creating, setCreating] = useState(false);
   const [justCreated, setJustCreated] = useState<{ email: string; temporaryPassword: string; reset?: boolean } | null>(
     null
@@ -34,7 +36,6 @@ export default function UsersPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data load on mount
     load();
-    supabase.auth.getUser().then(({ data }) => setCurrentUserId(data.user?.id ?? null));
   }, []);
 
   async function handleCreate(e: React.FormEvent) {
@@ -57,7 +58,7 @@ export default function UsersPage() {
     setEmail("");
     setName("");
     setNewCanSell(false);
-    setNewRole("team");
+    setNewRole("sales");
     load();
   }
 
@@ -133,16 +134,16 @@ export default function UsersPage() {
     load();
   }
 
-  if (role === undefined || users === null) {
-    return <p className="text-sm text-slate-500">Loading…</p>;
-  }
-
-  if (role !== "admin") {
+  if (!capabilities(role).canManageUsers) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-        Admins only.
+        You don&apos;t have access to user management.
       </div>
     );
+  }
+
+  if (users === null) {
+    return <p className="text-sm text-slate-500">{error ?? "Loading…"}</p>;
   }
 
   return (
@@ -215,8 +216,11 @@ export default function UsersPage() {
             value={newRole}
             onChange={(e) => setNewRole(e.target.value as Role)}
           >
-            <option value="team">Team</option>
-            <option value="admin">Admin</option>
+            {grantable.map((r) => (
+              <option key={r.value} value={r.value} title={r.description}>
+                {r.label}
+              </option>
+            ))}
           </select>
         </label>
         <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
@@ -247,12 +251,15 @@ export default function UsersPage() {
           <tbody className="divide-y divide-slate-100">
             {users.map((u) => {
               const isSelf = u.id === currentUserId;
+              // Only an admin changes an admin account.
+              const locked = u.role === "admin" && !isAdmin;
               return (
                 <tr key={u.id}>
                   <td className="px-4 py-3">
                     <input
                       key={u.display_name ?? ""}
                       defaultValue={u.display_name ?? ""}
+                      disabled={locked}
                       aria-label={`Name of ${u.email}`}
                       maxLength={80}
                       onBlur={(e) => handleNameChange(u, e.target.value)}
@@ -271,11 +278,14 @@ export default function UsersPage() {
                     <select
                       className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
                       value={u.role}
-                      disabled={isSelf}
+                      disabled={isSelf || locked}
                       onChange={(e) => handleRoleChange(u.id, e.target.value as Role)}
                     >
-                      <option value="team">Team</option>
-                      <option value="admin">Admin</option>
+                      {(locked || isSelf ? ROLES.filter((r) => r.value === u.role) : grantable).map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
                     </select>
                   </td>
                   <td className="px-4 py-3">
@@ -283,6 +293,7 @@ export default function UsersPage() {
                       type="checkbox"
                       aria-label={`${u.email} can sell`}
                       checked={u.can_sell}
+                      disabled={locked}
                       onChange={(e) => handleCanSell(u, e.target.checked)}
                     />
                   </td>
@@ -290,7 +301,7 @@ export default function UsersPage() {
                     {new Date(u.created_at).toLocaleDateString()}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {!isSelf && (
+                    {!isSelf && !locked && (
                       <div className="flex justify-end gap-4">
                         <button
                           onClick={() => handleResetPassword(u)}

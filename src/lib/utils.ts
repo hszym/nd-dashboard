@@ -41,6 +41,11 @@ export function formatLongDate(d: string | null): string {
   }).format(date);
 }
 
+/** A deal's Workspace is a Claude artifact: https://claude.ai/artifact/<id> (or a /artifacts/ variant). */
+export function isWorkspaceUrl(url: string): boolean {
+  return /^https:\/\/claude\.ai\/(?:[a-z0-9-]+\/)*artifacts?\/[A-Za-z0-9_-]+\S*$/.test(url.trim());
+}
+
 export function daysUntil(d: string | null): number | null {
   if (!d) return null;
   const target = new Date(d + "T00:00:00").getTime();

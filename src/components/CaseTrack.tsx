@@ -21,17 +21,19 @@ import NdaTemplateUpload from "@/components/NdaTemplateUpload";
 import { ndaMailtoLink } from "@/lib/nda-email";
 import { formatDate } from "@/lib/utils";
 import { TeamMember, loadSales } from "@/lib/tasks";
+import { useViewer } from "@/lib/viewer";
 
 type TemplateField = "nda_template_company_url" | "nda_template_individual_url";
 
-export default function CaseTrack({
-  caseData,
-  role,
-}: {
-  caseData: Case;
-  role: "admin" | "team";
-}) {
-  const isAdmin = role === "admin";
+/**
+ * The deal's investors. Editors manage all of them; a salesperson sees and manages only
+ * the ones they are in charge of (RLS enforces it; the filter here also covers "view as").
+ */
+export default function CaseTrack({ caseData }: { caseData: Case }) {
+  const { caps, role, userId } = useViewer();
+  const isEditor = caps.canEditContent;
+  const canAdd = isEditor || role === "sales";
+  const canEdit = (lp: Nda) => isEditor || (role === "sales" && lp.sales_id === userId);
   const [lps, setLps] = useState<Nda[] | null>(null);
   const [sales, setSales] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -52,8 +54,9 @@ export default function CaseTrack({
       setError(err.message);
       return;
     }
-    setLps((data as Nda[]) ?? []);
-  }, [caseData.id]);
+    const rows = (data as Nda[]) ?? [];
+    setLps(caps.seesAllInvestors ? rows : rows.filter((l) => l.sales_id === userId));
+  }, [caseData.id, caps.seesAllInvestors, userId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch on mount
@@ -109,14 +112,16 @@ export default function CaseTrack({
           {lps.length} LP{lps.length === 1 ? "" : "s"} · {signed} NDA
           {signed === 1 ? "" : "s"} signed
         </p>
-        {isAdmin && (
+        {canAdd && (
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowTemplates((v) => !v)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              {showTemplates ? "Hide NDA templates" : "NDA templates"}
-            </button>
+            {isEditor && (
+              <button
+                onClick={() => setShowTemplates((v) => !v)}
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {showTemplates ? "Hide NDA templates" : "NDA templates"}
+              </button>
+            )}
             <Link
               href={addHref}
               className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
@@ -127,7 +132,7 @@ export default function CaseTrack({
         )}
       </div>
 
-      {isAdmin && showTemplates && (
+      {isEditor && showTemplates && (
         <div className="rounded-xl border border-slate-200 bg-white p-6">
           <h3 className="text-sm font-semibold text-slate-900">
             NDA templates for this project
@@ -185,7 +190,7 @@ export default function CaseTrack({
           <p className="mt-1 text-sm text-slate-500">
             Add an LP to start tracking them through to a signed NDA.
           </p>
-          {isAdmin && (
+          {canAdd && (
             <Link
               href={addHref}
               className="mt-4 inline-block rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
@@ -209,6 +214,7 @@ export default function CaseTrack({
             <tbody className="divide-y divide-slate-100">
               {lps.map((lp) => {
                 const open = expanded === lp.id;
+                const editable = canEdit(lp);
                 const info = tierInfo(lp.tier);
                 const hasTemplate =
                   lp.counterparty_type === "company"
@@ -226,7 +232,7 @@ export default function CaseTrack({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isAdmin ? (
+                        {editable ? (
                           <select
                             className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
                             value={lp.lp_status}
@@ -245,7 +251,7 @@ export default function CaseTrack({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isAdmin ? (
+                        {isEditor ? (
                           <select
                             className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
                             value={lp.sales_id ?? ""}
@@ -265,7 +271,7 @@ export default function CaseTrack({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isAdmin ? (
+                        {editable ? (
                           <select
                             className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
                             title={info?.description}
@@ -324,7 +330,7 @@ export default function CaseTrack({
                               Signing date: {formatDate(lp.signing_date)}
                             </div>
 
-                            {isAdmin && (
+                            {editable && (
                               <label className="flex items-center gap-2 text-slate-500">
                                 NDA status
                                 <select
@@ -345,7 +351,7 @@ export default function CaseTrack({
 
                             <div className="flex items-center gap-2">
                               {hasTemplate ? (
-                                isAdmin ? (
+                                isEditor ? (
                                   <>
                                     <a
                                       href={`/api/ndas/generate?id=${lp.id}`}
@@ -382,6 +388,7 @@ export default function CaseTrack({
                               Draft email
                             </a>
 
+                            {editable && (
                             <div className="flex items-center gap-2">
                               <span className="text-slate-500">Signed NDA</span>
                               <NdaSignedFileUpload
@@ -395,8 +402,9 @@ export default function CaseTrack({
                                 }
                               />
                             </div>
+                            )}
 
-                            {isAdmin && (
+                            {isEditor && (
                               <button
                                 onClick={() => deleteLp(lp)}
                                 className="ml-auto text-slate-400 hover:text-red-500"

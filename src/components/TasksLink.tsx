@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { currentUserId, loadTaskCounts } from "@/lib/tasks";
 
-/** "My tasks" entry for the top pill / bar, with the person's total open tasks. */
+/** "My tasks" entry for the top pill / sidebar, with the person's total open tasks. */
 export default function TasksLink({ className = "" }: { className?: string }) {
   const [total, setTotal] = useState(0);
 
@@ -13,7 +13,7 @@ export default function TasksLink({ className = "" }: { className?: string }) {
     currentUserId().then((id) => {
       if (!id) return;
       loadTaskCounts(id).then((c) => {
-        if (live) setTotal(Object.values(c.mine).reduce((a, b) => a + b, 0));
+        if (live) setTotal(Object.values(c).reduce((a, b) => a + b, 0));
       });
     });
     return () => {

@@ -6,13 +6,25 @@ import { formatDate } from "@/lib/utils";
 import AssigneeSelect from "@/components/AssigneeSelect";
 import {
   TeamMember,
-  assignQuestion,
   currentUserId,
   isOverdue,
   loadTeam,
 } from "@/lib/tasks";
 
 /**
+ * Assigns a question. Deliberately leaves `md_synced_at` alone: the assignment is not
+ * part of the deal's 00_README.md, so it must not hold the question back at the next sync.
+ */
+async function assignQuestion(id: string, assignee: string | null, due?: string | null) {
+  const patch: Record<string, unknown> = { assignee_id: assignee };
+  if (due !== undefined) patch.due_date = due;
+  return supabase.from("case_questions").update(patch).eq("id", id);
+}
+
+/**
+ * NOT RENDERED ANY MORE: open questions moved to each deal's Workspace. Kept until the
+ * team confirms nothing is lost, then removed with the case_questions table.
+ *
  * Shared list of open questions for a deal. Claude writes questions into the deal's
  * 00_README.md and syncs them here; answers given here are written back into the file
  * at the next sync. Every change made here clears `md_synced_at`, which is what marks

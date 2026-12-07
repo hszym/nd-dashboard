@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import LogoutButton from "./LogoutButton";
-
-type Role = "admin" | "team" | null;
+import ViewAsPicker from "./ViewAsPicker";
+import { roleLabel } from "@/lib/auth";
+import { useViewer } from "@/lib/viewer";
 
 const itemClass =
   "block w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100";
 
 /** A gear button that opens the account and admin links, so the top bar stays quiet. */
-export default function SettingsMenu({ role }: { role: Role }) {
+export default function SettingsMenu() {
+  const { caps, role, realRole, viewingAs } = useViewer();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -60,24 +62,25 @@ export default function SettingsMenu({ role }: { role: Role }) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]"
+          className="absolute right-0 top-full z-30 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.35)]"
         >
-          {role === "team" && (
-            <p className="px-3 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-              Team view
-            </p>
-          )}
+          <p className="px-3 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            {viewingAs ? `Viewing as ${roleLabel(role)}` : roleLabel(realRole)}
+          </p>
           <Link href="/account" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
             Account
           </Link>
-          <Link href="/tokens" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
-            API tokens
-          </Link>
-          {role === "admin" && (
+          {caps.seesTasks && (
+            <Link href="/tokens" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
+              API tokens
+            </Link>
+          )}
+          {caps.canManageUsers && (
             <Link href="/users" role="menuitem" onClick={() => setOpen(false)} className={itemClass}>
               Manage users
             </Link>
           )}
+          <ViewAsPicker className="px-1 py-1.5" />
           <div className="my-1 border-t border-slate-100" />
           <LogoutButton className={itemClass} />
         </div>

@@ -62,6 +62,12 @@ export interface Case {
   intro_email_html: string | null;
   /** The deal's own website, shown as a link under its logo. */
   website_url: string | null;
+  /**
+   * Internal Workspace (a Claude artifact built from the deal's OneDrive folder), mirrored
+   * from 00_README.md frontmatter `workspace_url`. Deal team only: hidden from sales, and
+   * never put in intro emails, decks, public buckets or data rooms.
+   */
+  workspace_url: string | null;
   brand_colors: BrandColor[];
   logo_url: string | null;
   notes: string | null;

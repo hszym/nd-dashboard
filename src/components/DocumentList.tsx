@@ -66,7 +66,10 @@ export default function DocumentList({
   introEmail,
   onUpdate,
   onAssigned,
+  showReviews = true,
 }: {
+  /** Review badges and "Mark as reviewed" (the deal team's internal check; not for sales). */
+  showReviews?: boolean;
   /** Called after a document was assigned, so the page reloads the (possibly new) row. */
   onAssigned: () => void;
   caseId: string;
@@ -221,9 +224,9 @@ export default function DocumentList({
           const toggle = () => setOpenType(expanded ? null : doc.id);
 
           // Reviews: red until REQUIRED_REVIEWS different people have reviewed this version.
-          const reviewable = needsReview(doc);
+          const reviewable = showReviews && needsReview(doc);
           const reviewers = doc.reviewer_ids ?? [];
-          const unreviewed = isUnreviewed(doc);
+          const unreviewed = reviewable && isUnreviewed(doc);
           const reviewedByMe = me !== null && reviewers.includes(me);
           const reviewerNames = reviewers
             .map((id) => team.find((m) => m.id === id)?.name ?? "Someone")
@@ -381,7 +384,7 @@ export default function DocumentList({
                 </div>
               )}
 
-              {!isReady(doc) && (
+              {!isReady(doc) && showReviews && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
                   To provide
                   <AssigneeSelect
