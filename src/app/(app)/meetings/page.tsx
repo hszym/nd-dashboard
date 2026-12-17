@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import type { Meeting } from "@/lib/meetings";
 import { loadTeam, type TeamMember } from "@/lib/tasks";
 import { useViewer } from "@/lib/viewer";
+import DeleteMeetingButton from "@/components/DeleteMeetingButton";
 
 /** Prospect meetings: the salesperson's own, or everyone's for the deal team. */
 export default function MeetingsPage() {
@@ -84,11 +85,8 @@ export default function MeetingsPage() {
       )}
       <ul className="space-y-3">
         {shown.map((m) => (
-          <li key={m.id}>
-            <Link
-              href={`/meetings/${m.id}`}
-              className="glass flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] px-5 py-4 hover:bg-white/75"
-            >
+          <li key={m.id} className="glass flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] px-5 py-3 hover:bg-white/75">
+            <Link href={`/meetings/${m.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 py-1">
               <div>
                 <p className="font-semibold text-slate-900">{m.prospect_name}</p>
                 <p className="text-xs text-slate-500">
@@ -104,6 +102,13 @@ export default function MeetingsPage() {
                 {m.status === "held" ? "Held" : "Planned"}
               </span>
             </Link>
+            {(m.sales_id === userId || caps.canEditContent) && (
+              <DeleteMeetingButton
+                meetingId={m.id}
+                prospect={m.prospect_name}
+                onDeleted={() => setMeetings((list) => (list ?? []).filter((x) => x.id !== m.id))}
+              />
+            )}
           </li>
         ))}
       </ul>

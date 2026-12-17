@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import DeleteMeetingButton from "@/components/DeleteMeetingButton";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import {
@@ -22,6 +23,7 @@ type Cached = Record<string, "yes" | "no" | "busy">;
 /** A meeting: before it, prepare and download; after it, record who was interested in what. */
 export default function MeetingPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const { deals, presentations } = useDeals();
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [interests, setInterests] = useState<MeetingInterest[]>([]);
@@ -52,9 +54,16 @@ export default function MeetingPage() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <Link href="/meetings" className="text-sm text-slate-500 hover:text-slate-800">
-        ← Meetings
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link href="/meetings" className="text-sm text-slate-500 hover:text-slate-800">
+          ← Meetings
+        </Link>
+        <DeleteMeetingButton
+          meetingId={meeting.id}
+          prospect={meeting.prospect_name}
+          onDeleted={() => router.replace("/meetings")}
+        />
+      </div>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{meeting.prospect_name}</h1>
       <p className="mt-1 text-sm text-slate-500">
         {meeting.status === "held" ? "Meeting held. Record what they thought." : "Planned meeting."}
