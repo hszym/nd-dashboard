@@ -40,6 +40,9 @@ export default function AppChrome({ children }: { children: React.ReactNode }) {
               </Link>
             )}
             {caps.seesTasks && <TasksLink />}
+            <Link href="/meetings" className="font-medium hover:text-slate-500">
+              Meetings
+            </Link>
             {role === "sales" && (
               <Link href="/investors" className="font-medium hover:text-slate-500">
                 My investors
@@ -112,6 +115,7 @@ function Sidebar({ pathname }: { pathname: string }) {
       </Link>
       {item("/", "Deals", pathname === "/" || pathname.startsWith("/cases/"))}
       {item("/investors", role === "sales" ? "My investors" : "Investors", pathname.startsWith("/investors"))}
+      {item("/meetings", "Meetings", pathname.startsWith("/meetings") || pathname.startsWith("/followups"))}
       {caps.seesTasks && (
         <div className={pathname.startsWith("/tasks") ? "rounded-xl bg-slate-900 px-3 py-2 text-sm text-white" : "rounded-xl px-3 py-2 text-sm text-slate-700 hover:bg-white/70"}>
           <TasksLink />
