@@ -23,6 +23,8 @@ export interface Meeting {
   id: string;
   prospect_name: string;
   nda_id: string | null;
+  /** The investor in the list, when the prospect already is one: the recap then fills their interest matrix. */
+  investor_id: string | null;
   sales_id: string;
   case_ids: string[];
   shown_case_ids: string[];

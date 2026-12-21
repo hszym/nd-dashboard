@@ -1,64 +1,85 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  supabase,
-  Case,
-  CaseDocument,
-  LpStatus,
-  LP_STATUSES,
-  Nda,
-  Tier,
-  TIERS,
-  ndaCounterpartyName,
-  tierInfo,
-} from "@/lib/supabase";
+import { supabase, Case, Nda, Tier, TIERS } from "@/lib/supabase";
 import { useViewer } from "@/lib/viewer";
-import { ndaMailtoLink } from "@/lib/nda-email";
+import {
+  createInvestor,
+  Investor,
+  InvestorContact,
+  InvestorInterest,
+  InvestorLink,
+  investorName,
+  investorToLpValues,
+  LinkState,
+  linkState,
+  missingNdaFields,
+} from "@/lib/investors";
+import { emptyLpValues, LpValues, validateLp } from "@/lib/lp";
+import { loadSales, TeamMember } from "@/lib/tasks";
 import CaseLogo from "@/components/CaseLogo";
 import CoverageCheck from "@/components/CoverageCheck";
-import LpStatusBadge from "@/components/LpStatusBadge";
-import NdaStatusBadge from "@/components/NdaStatusBadge";
+import InvestorSheet, { ClientDoc, Deal, Readiness, ReadinessBadge } from "@/components/InvestorSheet";
+import LpFields, { LpField, LpSection } from "@/components/LpFields";
 import Sheet from "@/components/Sheet";
 
-type Deal = Pick<Case, "id" | "slug" | "name" | "logo_url" | "brand_colors" | "stage">;
-type ClientDoc = Pick<CaseDocument, "id" | "case_id" | "type" | "file_url" | "mirror_path">;
+type Filter = "" | "missing" | "ready" | "signed" | "link";
+
+const LINK_LABEL: Record<LinkState, string | null> = {
+  none: null,
+  sent: "Link sent",
+  opened: "Link opened",
+  submitted: "Details received",
+  expired: "Link expired",
+};
 
 /**
- * "My investors": a light CRM for a salesperson. Their investors across every deal, the
- * deal's client documents to send, and a check that an investor isn't already covered.
- * Editors and ND see everyone's (with a "Mine" filter).
+ * Investors: a light CRM. One row per investor (a company or an individual) with the people
+ * under it, where each stands on the NDA, and its interest in every deal. Editors and ND see
+ * everyone's (with a "Mine" filter); a salesperson sees only their own.
  */
 export default function InvestorsPage() {
   const { caps, role, userId } = useViewer();
-  const [lps, setLps] = useState<Nda[] | null>(null);
+  const [investors, setInvestors] = useState<Investor[] | null>(null);
+  const [contacts, setContacts] = useState<InvestorContact[]>([]);
+  const [ndas, setNdas] = useState<Nda[]>([]);
+  const [interests, setInterests] = useState<InvestorInterest[]>([]);
+  const [links, setLinks] = useState<InvestorLink[]>([]);
   const [deals, setDeals] = useState<Record<string, Deal>>({});
   const [docs, setDocs] = useState<ClientDoc[]>([]);
+  const [sales, setSales] = useState<TeamMember[]>([]);
   const [query, setQuery] = useState("");
   const [deal, setDeal] = useState("");
-  const [status, setStatus] = useState<LpStatus | "">("");
+  const [filter, setFilter] = useState<Filter>("");
   const [onlyMine, setOnlyMine] = useState(role === "sales");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [n, c, d] = await Promise.all([
-      supabase.from("ndas").select("*").order("updated_at", { ascending: false }),
+    const [inv, con, nda, int, lnk, c, d] = await Promise.all([
+      supabase.from("investors").select("*").order("updated_at", { ascending: false }),
+      supabase.from("investor_contacts").select("*").order("created_at"),
+      supabase.from("ndas").select("*"),
+      supabase.from("investor_interests").select("*"),
+      supabase.from("lp_requests").select("*").not("investor_id", "is", null),
       supabase.from("cases").select("id, slug, name, logo_url, brand_colors, stage").order("name"),
       // Client documents only: never the internal Case Review.
-      supabase
-        .from("documents")
-        .select("id, case_id, type, file_url, mirror_path")
-        .neq("type", "Case Review"),
+      supabase.from("documents").select("id, case_id, type, file_url, mirror_path").neq("type", "Case Review"),
     ]);
-    if (n.error) {
-      setError(n.error.message);
+    const failed = [inv, con, nda, int, lnk].find((r) => r.error);
+    if (failed?.error) {
+      setError(failed.error.message);
       return;
     }
-    const rows = (n.data as Nda[]) ?? [];
+    const rows = (inv.data as Investor[]) ?? [];
     // RLS already limits a salesperson to their own; this also covers "view as".
-    setLps(caps.seesAllInvestors ? rows : rows.filter((l) => l.sales_id === userId));
+    const visible = caps.seesAllInvestors ? rows : rows.filter((i) => i.sales_id === userId);
+    setInvestors(visible);
+    setContacts((con.data as InvestorContact[]) ?? []);
+    setNdas((nda.data as Nda[]) ?? []);
+    setInterests((int.data as InvestorInterest[]) ?? []);
+    setLinks((lnk.data as InvestorLink[]) ?? []);
     setDeals(Object.fromEntries(((c.data as Deal[]) ?? []).map((x) => [x.id, x])));
     setDocs(((d.data as ClientDoc[]) ?? []).filter((x) => x.file_url || x.mirror_path));
   }, [caps.seesAllInvestors, userId]);
@@ -66,63 +87,96 @@ export default function InvestorsPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch on mount
     load();
+    loadSales().then(setSales);
   }, [load]);
 
-  const shown = useMemo(() => {
+  // Everything per investor, computed once.
+  const rows = useMemo(() => {
+    return (investors ?? []).map((inv) => {
+      const cs = contacts.filter((c) => c.investor_id === inv.id);
+      const myNdas = ndas.filter((n) => n.investor_id === inv.id);
+      const myInterests = interests.filter((i) => i.investor_id === inv.id);
+      const myLinks = links.filter((l) => l.investor_id === inv.id);
+      const missing = missingNdaFields(investorToLpValues(inv, cs));
+      const signed = myNdas.some((n) => n.status === "Signed");
+      const readiness: Readiness = signed ? "signed" : missing.length === 0 ? "ready" : "missing";
+      const dealIds = new Set([
+        ...myNdas.map((n) => n.case_id),
+        ...myInterests.map((i) => i.case_id),
+      ]);
+      return { inv, cs, myNdas, myInterests, myLinks, missing, readiness, link: linkState(myLinks), dealIds };
+    });
+  }, [investors, contacts, ndas, interests, links]);
+
+  const scoped = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (lps ?? []).filter(
-      (l) =>
-        (!onlyMine || l.sales_id === userId) &&
-        (!deal || l.case_id === deal) &&
-        (!status || l.lp_status === status) &&
+    return rows.filter(
+      (r) =>
+        (!onlyMine || r.inv.sales_id === userId) &&
+        (!deal || r.dealIds.has(deal)) &&
         (!q ||
-          `${ndaCounterpartyName(l)} ${l.email ?? ""} ${l.representative_name ?? ""}`.toLowerCase().includes(q))
+          `${investorName(r.inv)} ${r.inv.email ?? ""} ${r.cs.map((c) => `${c.name} ${c.email ?? ""}`).join(" ")}`
+            .toLowerCase()
+            .includes(q))
     );
-  }, [lps, onlyMine, userId, deal, status, query]);
+  }, [rows, onlyMine, userId, deal, query]);
 
-  const canEdit = (lp: Nda) => caps.canEditContent || (role === "sales" && lp.sales_id === userId);
+  const shown = useMemo(
+    () =>
+      scoped.filter(
+        (r) =>
+          !filter ||
+          (filter === "link" ? r.link === "sent" || r.link === "opened" : r.readiness === filter)
+      ),
+    [scoped, filter]
+  );
 
-  async function update(lp: Nda, patch: Partial<Nda>) {
-    setError(null);
-    setLps((prev) => (prev ? prev.map((l) => (l.id === lp.id ? { ...l, ...patch } : l)) : prev));
-    const { error: err } = await supabase.from("ndas").update(patch).eq("id", lp.id);
-    if (err) {
-      setError(err.message);
-      load();
-    }
-  }
+  const chips: { key: Filter; label: string; n: number }[] = [
+    { key: "", label: "All", n: scoped.length },
+    { key: "missing", label: "Missing info", n: scoped.filter((r) => r.readiness === "missing").length },
+    { key: "link", label: "Waiting for investor", n: scoped.filter((r) => r.link === "sent" || r.link === "opened").length },
+    { key: "ready", label: "NDA ready", n: scoped.filter((r) => r.readiness === "ready").length },
+    { key: "signed", label: "NDA signed", n: scoped.filter((r) => r.readiness === "signed").length },
+  ];
 
-  const open = lps?.find((l) => l.id === openId) ?? null;
-  const openDeal = open ? deals[open.case_id] : null;
-  const counts = LP_STATUSES.map((s) => ({ s, n: shown.filter((l) => l.lp_status === s).length }));
+  const open = rows.find((r) => r.inv.id === openId) ?? null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">{onlyMine ? "My investors" : "Investors"}</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {lps === null
-            ? "Loading…"
-            : `${shown.length} ${shown.length === 1 ? "investor" : "investors"} across ${
-                new Set(shown.map((l) => l.case_id)).size
-              } deals.`}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">{onlyMine ? "My investors" : "Investors"}</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {investors === null
+              ? "Loading…"
+              : `${shown.length} ${shown.length === 1 ? "investor" : "investors"}${
+                  deal && deals[deal] ? ` on ${deals[deal].name}` : ""
+                }.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="rounded-full bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-700"
+        >
+          Add investor
+        </button>
       </div>
 
       <CoverageCheck />
 
       <div className="flex flex-wrap gap-2">
-        {counts.map(({ s, n }) => (
+        {chips.map((c) => (
           <button
-            key={s}
+            key={c.key || "all"}
             type="button"
-            onClick={() => setStatus(status === s ? "" : s)}
-            aria-pressed={status === s}
+            onClick={() => setFilter(filter === c.key ? "" : c.key)}
+            aria-pressed={filter === c.key}
             className={`rounded-full border px-3 py-1 text-xs font-medium ${
-              status === s ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
+              filter === c.key ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
             }`}
           >
-            {s} · {n}
+            {c.label} · {c.n}
           </button>
         ))}
       </div>
@@ -131,7 +185,7 @@ export default function InvestorsPage() {
         <input
           className="input max-w-xs"
           type="search"
-          placeholder="Search name, email, contact"
+          placeholder="Search investor, contact, email"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -153,34 +207,62 @@ export default function InvestorsPage() {
 
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
-      {lps !== null && shown.length === 0 ? (
+      {investors !== null && shown.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          {lps.length === 0
-            ? "No investor is assigned to you yet. Add one from a deal's Investors page."
+          {investors.length === 0
+            ? "No investor yet. Use “Add investor” to create the first one."
             : "No investor matches these filters."}
         </div>
       ) : (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          {shown.map((lp) => {
-            const d = deals[lp.case_id];
+          {shown.map((r) => {
+            const linkLabel = LINK_LABEL[r.link];
+            const dealList = [...r.dealIds].map((id) => deals[id!]).filter(Boolean);
             return (
-              <li key={lp.id}>
+              <li key={r.inv.id}>
                 <button
                   type="button"
-                  onClick={() => setOpenId(lp.id)}
+                  onClick={() => setOpenId(r.inv.id)}
                   className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
                 >
-                  {d && <CaseLogo project={d as Case} className="h-9 w-9 shrink-0 rounded-xl" monogramClassName="text-sm" />}
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-xs font-semibold text-slate-600"
+                    title={r.inv.counterparty_type === "company" ? "Company" : "Individual"}
+                  >
+                    {r.inv.counterparty_type === "company" ? "Co" : "In"}
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-slate-900">{ndaCounterpartyName(lp)}</span>
+                    <span className="block truncate text-sm font-medium text-slate-900">{investorName(r.inv)}</span>
                     <span className="block truncate text-xs text-slate-500">
-                      {[d?.name, lp.email, tierInfo(lp.tier)?.label].filter(Boolean).join(" · ")}
+                      {[
+                        r.inv.counterparty_type === "company"
+                          ? `${r.cs.length} ${r.cs.length === 1 ? "contact" : "contacts"}`
+                          : r.inv.email,
+                        TIERS.find((t) => t.value === r.inv.tier)?.label.split(" · ")[0],
+                        dealList.length ? dealList.map((d) => d.name).join(", ") : "No deal yet",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </span>
-                  <span className="hidden sm:block">
-                    <NdaStatusBadge status={lp.status} />
-                  </span>
-                  <LpStatusBadge status={lp.lp_status} />
+                  {dealList.length > 0 && (
+                    <span className="hidden -space-x-2 sm:flex">
+                      {dealList.slice(0, 4).map((d) => (
+                        <CaseLogo
+                          key={d.id}
+                          project={d as Case}
+                          className="h-7 w-7 shrink-0 rounded-lg ring-2 ring-white"
+                          monogramClassName="text-xs"
+                        />
+                      ))}
+                    </span>
+                  )}
+                  {linkLabel && (
+                    <span className="hidden rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 md:block">
+                      {linkLabel}
+                    </span>
+                  )}
+                  <ReadinessBadge readiness={r.readiness} missing={r.missing.length} />
                 </button>
               </li>
             );
@@ -188,136 +270,137 @@ export default function InvestorsPage() {
         </ul>
       )}
 
-      <Sheet open={Boolean(open)} onClose={() => setOpenId(null)} title={open ? ndaCounterpartyName(open) : ""}>
+      <Sheet open={Boolean(open)} onClose={() => setOpenId(null)} title={open ? investorName(open.inv) : ""}>
         {open && (
-          <div className="space-y-5 text-sm">
-            <dl className="space-y-2">
-              <Row label="Deal">
-                {openDeal ? (
-                  <Link href={`/cases/${openDeal.slug}?tab=track`} className="font-medium text-slate-900 underline">
-                    {openDeal.name}
-                  </Link>
-                ) : (
-                  "—"
-                )}
-              </Row>
-              <Row label="Type">{open.counterparty_type === "company" ? "Company" : "Individual"}</Row>
-              {open.representative_name && (
-                <Row label="Contact">
-                  {open.representative_name}
-                  {open.representative_position ? `, ${open.representative_position}` : ""}
-                </Row>
-              )}
-              <Row label="Email">
-                {open.email ? (
-                  <a href={`mailto:${open.email}`} className="text-blue-600 underline">
-                    {open.email}
-                  </a>
-                ) : (
-                  "—"
-                )}
-              </Row>
-              {open.place_address && <Row label="Address">{open.place_address}</Row>}
-              <Row label="NDA">
-                <NdaStatusBadge status={open.status} />
-              </Row>
-            </dl>
+          <InvestorSheet
+            investor={open.inv}
+            contacts={open.cs}
+            ndas={open.myNdas}
+            interests={open.myInterests}
+            links={open.myLinks}
+            missing={open.missing}
+            deals={deals}
+            docs={docs}
+            sales={sales}
+            canEdit={caps.canEditContent || (role === "sales" && open.inv.sales_id === userId)}
+            canAssign={caps.canEditContent}
+            onChanged={load}
+          />
+        )}
+      </Sheet>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">Status</span>
-                <select
-                  className="input"
-                  value={open.lp_status}
-                  disabled={!canEdit(open)}
-                  onChange={(e) => update(open, { lp_status: e.target.value as LpStatus })}
-                >
-                  {LP_STATUSES.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">Tier</span>
-                <select
-                  className="input"
-                  value={open.tier ?? ""}
-                  disabled={!canEdit(open)}
-                  onChange={(e) => update(open, { tier: e.target.value ? (Number(e.target.value) as Tier) : null })}
-                >
-                  <option value="">Not set</option>
-                  {TIERS.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <a
-                href={`/api/ndas/generate?id=${open.id}&format=pdf`}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-              >
-                NDA PDF
-              </a>
-              {openDeal && (
-                <a
-                  href={ndaMailtoLink(open, openDeal.name)}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  Draft NDA email
-                </a>
-              )}
-              {openDeal && (
-                <Link
-                  href={`/cases/${openDeal.slug}`}
-                  className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700"
-                >
-                  Open deal (send NDA, intro email)
-                </Link>
-              )}
-            </div>
-
-            <section className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Client documents</h3>
-              {docs.filter((d) => d.case_id === open.case_id).length === 0 ? (
-                <p className="text-slate-500">No client document available for this deal yet.</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {docs
-                    .filter((d) => d.case_id === open.case_id)
-                    .map((d) => (
-                      <li key={d.id}>
-                        <a
-                          href={d.mirror_path ? `/api/documents/${d.id}/open` : d.file_url!}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2 hover:bg-slate-50"
-                        >
-                          <span className="font-medium text-slate-900">{d.type}</span>
-                          <span className="text-xs text-slate-500">Open ↗</span>
-                        </a>
-                      </li>
-                    ))}
-                </ul>
-              )}
-            </section>
-          </div>
+      <Sheet open={adding} onClose={() => setAdding(false)} title="Add an investor">
+        {adding && (
+          <AddInvestor
+            isSales={role === "sales"}
+            userId={userId}
+            sales={sales}
+            existing={investors ?? []}
+            onDone={(id) => {
+              setAdding(false);
+              load().then(() => setOpenId(id));
+            }}
+          />
         )}
       </Sheet>
     </div>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function AddInvestor({
+  isSales,
+  userId,
+  sales,
+  existing,
+  onDone,
+}: {
+  isSales: boolean;
+  userId: string | null;
+  sales: TeamMember[];
+  existing: Investor[];
+  onDone: (id: string) => void;
+}) {
+  const [values, setValues] = useState<LpValues>(emptyLpValues);
+  const [tier, setTier] = useState<Tier | "">("");
+  const [salesId, setSalesId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const name =
+    values.counterpartyType === "individual"
+      ? `${values.firstName} ${values.lastName}`.trim()
+      : values.companyName.trim();
+  const duplicate = name
+    ? existing.find((i) => investorName(i).toLowerCase() === name.toLowerCase())
+    : undefined;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const problem = validateLp(values, false);
+    if (problem) return setError(problem);
+    if (tier === "") return setError("Pick a tier.");
+    setSaving(true);
+    setError(null);
+    const res = await createInvestor(supabase, values, {
+      tier,
+      salesId: isSales ? userId : salesId || null,
+    });
+    setSaving(false);
+    if ("error" in res) return setError(res.error);
+    onDone(res.id);
+  }
+
   return (
-    <div className="flex items-center justify-between gap-4">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="text-right font-medium text-slate-900">{children}</dd>
-    </div>
+    <form onSubmit={submit} className="space-y-4">
+      <LpFields values={values} onChange={setValues} strict={false} />
+      {duplicate && (
+        <p className="rounded-2xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+          “{investorName(duplicate)}” is already in the list. Open it instead of adding it twice.
+        </p>
+      )}
+      <LpSection title="Pipeline">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <LpField label="Tier" required>
+            <select
+              className="input"
+              value={tier}
+              onChange={(e) => setTier(e.target.value ? (Number(e.target.value) as Tier) : "")}
+            >
+              <option value="">Select a tier…</option>
+              {TIERS.map((t) => (
+                <option key={t.value} value={t.value} title={t.description}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </LpField>
+          <LpField label="Sales">
+            {isSales ? (
+              <p className="py-2 text-sm text-slate-700">You</p>
+            ) : (
+              <select className="input" value={salesId} onChange={(e) => setSalesId(e.target.value)}>
+                <option value="">Nobody yet</option>
+                {sales.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </LpField>
+        </div>
+      </LpSection>
+      {error && <p className="rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-700">{error}</p>}
+      <button
+        type="submit"
+        disabled={saving}
+        className="w-full rounded-full bg-slate-900 px-6 py-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+      >
+        {saving ? "Adding…" : "Add investor"}
+      </button>
+      <p className="text-xs text-slate-500">
+        You can add contacts, send a link for the missing NDA details and set the interest per deal once it is created.
+      </p>
+    </form>
   );
 }

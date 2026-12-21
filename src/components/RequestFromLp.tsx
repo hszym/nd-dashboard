@@ -2,23 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, Case, LpRequest } from "@/lib/supabase";
+import { Investor, investorName, newLinkToken as newToken } from "@/lib/investors";
 import { formatDate } from "@/lib/utils";
 
-function newToken(): string {
-  const bytes = new Uint8Array(24);
-  crypto.getRandomValues(bytes);
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
 /**
- * "Request from LP": makes a private single-use link to a public form the LP
- * fills in themselves, and copies it. Pending links can be copied again or revoked.
+ * "Request from LP": makes a private link (valid one week) to a public form the LP
+ * fills in themselves, pre-filled with what we already have for that investor, and
+ * copies it. Pending links can be copied again or revoked.
  */
 export default function RequestFromLp({ caseData }: { caseData: Case }) {
   const [pending, setPending] = useState<LpRequest[]>([]);
+  const [investors, setInvestors] = useState<Pick<Investor, "id" | "counterparty_type" | "first_name" | "last_name" | "company_name">[]>([]);
+  // "" = a brand-new investor who fills in everything; otherwise an existing investor.
+  const [investorId, setInvestorId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastLink, setLastLink] = useState<string | null>(null);
@@ -47,6 +43,13 @@ export default function RequestFromLp({ caseData }: { caseData: Case }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch on mount
     load();
+    supabase
+      .from("investors")
+      .select("id, counterparty_type, first_name, last_name, company_name")
+      .then(({ data }) => {
+        const rows = (data as typeof investors) ?? [];
+        setInvestors(rows.sort((a, b) => investorName(a).localeCompare(investorName(b))));
+      });
   }, [load]);
 
   async function copy(token: string) {
@@ -68,7 +71,7 @@ export default function RequestFromLp({ caseData }: { caseData: Case }) {
     const token = newToken();
     const { error: err } = await supabase
       .from("lp_requests")
-      .insert({ case_id: caseData.id, token });
+      .insert({ case_id: caseData.id, token, investor_id: investorId || null });
     setBusy(false);
     if (err) {
       setError(err.message);
@@ -93,9 +96,23 @@ export default function RequestFromLp({ caseData }: { caseData: Case }) {
             Let the LP fill it in
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Creates a private link for one LP. They enter their own details and
-            they appear in your tracker.
+            Creates a private link, valid one week. For an investor we already have, the
+            form is pre-filled with their details; otherwise they enter everything and
+            appear in your tracker.
           </p>
+          <select
+            className="input mt-2 max-w-xs"
+            value={investorId}
+            onChange={(e) => setInvestorId(e.target.value)}
+            aria-label="Investor"
+          >
+            <option value="">New investor (blank form)</option>
+            {investors.map((i) => (
+              <option key={i.id} value={i.id}>
+                {investorName(i)}
+              </option>
+            ))}
+          </select>
         </div>
         <button
           type="button"

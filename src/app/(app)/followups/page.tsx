@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { supabase, type Nda } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
+import type { Investor } from "@/lib/investors";
 import {
   FOLLOWUP_STATUSES,
   INTEREST_LEVELS,
@@ -26,7 +27,7 @@ export default function FollowupsPage() {
   const { deals } = useDeals();
   const [rows, setRows] = useState<MeetingInterest[] | null>(null);
   const [meetings, setMeetings] = useState<Record<string, Meeting>>({});
-  const [lps, setLps] = useState<Record<string, Nda>>({});
+  const [lps, setLps] = useState<Record<string, Investor>>({});
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [filter, setFilter] = useState<Filter>("open");
   const [mine, setMine] = useState(false);
@@ -53,10 +54,10 @@ export default function FollowupsPage() {
     const m = await supabase.from("meetings").select("*").in("id", ids);
     const ms = (m.data as Meeting[]) ?? [];
     setMeetings(Object.fromEntries(ms.map((x) => [x.id, x])));
-    const ndaIds = ms.map((x) => x.nda_id).filter((x): x is string => Boolean(x));
-    if (ndaIds.length) {
-      const n = await supabase.from("ndas").select("*").in("id", ndaIds);
-      setLps(Object.fromEntries(((n.data as Nda[]) ?? []).map((x) => [x.id, x])));
+    const investorIds = ms.map((x) => x.investor_id).filter((x): x is string => Boolean(x));
+    if (investorIds.length) {
+      const n = await supabase.from("investors").select("*").in("id", investorIds);
+      setLps(Object.fromEntries(((n.data as Investor[]) ?? []).map((x) => [x.id, x])));
     }
   }, []);
 
@@ -130,7 +131,7 @@ export default function FollowupsPage() {
       <div className="mt-6 space-y-5">
         {grouped.map(([meetingId, items]) => {
           const m = meetings[meetingId];
-          const lp = m?.nda_id ? lps[m.nda_id] : undefined;
+          const lp = m?.investor_id ? lps[m.investor_id] : undefined;
           return (
             <section key={meetingId} className="glass rounded-[1.75rem] p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">

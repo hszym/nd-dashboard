@@ -237,6 +237,8 @@ export function tierInfo(tier: Tier | null) {
 export interface Nda {
   id: string;
   case_id: string;
+  /** The investor this NDA belongs to (table `investors`). */
+  investor_id: string | null;
   counterparty_type: NdaCounterpartyType;
   first_name: string | null;
   last_name: string | null;
@@ -275,7 +277,11 @@ export type LpRequestStatus = "pending" | "submitted" | "revoked";
 /** A private single-use link an LP opens to fill in their own details (`lp_requests`). */
 export interface LpRequest {
   id: string;
-  case_id: string;
+  /** Null for a link made from an investor rather than from a deal. */
+  case_id: string | null;
+  /** The investor whose details the link completes; null for a blank link from a deal. */
+  investor_id: string | null;
+  opened_at: string | null;
   token: string;
   status: LpRequestStatus;
   data: unknown | null;

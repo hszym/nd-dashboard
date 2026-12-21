@@ -12,6 +12,7 @@ type View =
   | { kind: "done" };
 
 const CLOSED_MESSAGES: Record<string, string> = {
+  locked: "Your NDA is signed, so these details can no longer be changed here. Please contact ND Group for any change.",
   used: "These details were already sent. Thank you!",
   expired: "This link has expired. Please ask ND Group for a new one.",
   revoked: "This link is no longer active. Please ask ND Group for a new one.",
@@ -35,6 +36,8 @@ export default function LpRequestPage() {
       .then((data) => {
         if (!active) return;
         if (data.state === "open") {
+          // Pre-filled with what ND Group already has for this investor.
+          if (data.values) setValues({ ...emptyLpValues, ...data.values });
           setView({ kind: "open", dealName: data.dealName ?? null });
         } else {
           setView({
@@ -109,7 +112,8 @@ export default function LpRequestPage() {
           <h1 className="text-xl font-semibold tracking-tight">Thank you</h1>
           <p className="mt-2 text-sm text-slate-600">
             Your details were sent to ND Group. We&apos;ll be in touch shortly with
-            the next steps. You can close this page.
+            the next steps. You can close this page, or reopen this link within the
+            week to correct anything before the NDA is signed.
           </p>
         </div>
       )}
@@ -120,8 +124,8 @@ export default function LpRequestPage() {
             Your details{view.dealName ? ` for ${view.dealName}` : ""}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Please fill in the details below so we can prepare the NDA. It takes about
-            two minutes. Fields marked * are required.
+            Please check and complete the details below so we can prepare the NDA. Anything
+            we already had is filled in. Fields marked * are required.
           </p>
 
           <form onSubmit={submit} className="mt-6 space-y-4">

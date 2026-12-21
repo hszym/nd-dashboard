@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabase, type Nda, ndaCounterpartyName } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
+import { type Investor, investorName } from "@/lib/investors";
 import { useViewer } from "@/lib/viewer";
 import { asCase, useDeals } from "@/lib/use-deals";
 import CaseLogo from "@/components/CaseLogo";
@@ -12,37 +13,26 @@ export default function NewMeetingPage() {
   const router = useRouter();
   const { userId } = useViewer();
   const { deals, presentations, error: dealsError } = useDeals();
-  const [lps, setLps] = useState<Nda[]>([]);
+  const [lps, setLps] = useState<Investor[]>([]);
   const [prospect, setProspect] = useState("");
-  const [ndaId, setNdaId] = useState<string | null>(null);
+  const [investorId, setInvestorId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     supabase
-      .from("ndas")
+      .from("investors")
       .select("*")
       .order("updated_at", { ascending: false })
-      .then(({ data }) => setLps((data as Nda[]) ?? []));
+      .then(({ data }) => setLps((data as Investor[]) ?? []));
   }, []);
 
-  // The investor list has one row per deal; show each name once.
   const suggestions = useMemo(() => {
     const q = prospect.trim().toLowerCase();
-    if (!q || ndaId) return [];
-    const seen = new Set<string>();
-    const out: Nda[] = [];
-    for (const l of lps) {
-      const name = ndaCounterpartyName(l);
-      const key = name.toLowerCase();
-      if (name === "—" || seen.has(key) || !key.includes(q)) continue;
-      seen.add(key);
-      out.push(l);
-      if (out.length >= 6) break;
-    }
-    return out;
-  }, [lps, prospect, ndaId]);
+    if (!q || investorId) return [];
+    return lps.filter((l) => investorName(l).toLowerCase().includes(q)).slice(0, 6);
+  }, [lps, prospect, investorId]);
 
   const ready = (id: string) => presentations[id]?.status === "approved";
   const toggle = (id: string) =>
@@ -53,7 +43,7 @@ export default function NewMeetingPage() {
     setError(null);
     const { data, error: err } = await supabase
       .from("meetings")
-      .insert({ prospect_name: prospect.trim(), nda_id: ndaId, sales_id: userId, case_ids: picked })
+      .insert({ prospect_name: prospect.trim(), investor_id: investorId, sales_id: userId, case_ids: picked })
       .select("id")
       .single();
     if (err || !data) {
@@ -77,7 +67,7 @@ export default function NewMeetingPage() {
             value={prospect}
             onChange={(e) => {
               setProspect(e.target.value);
-              setNdaId(null);
+              setInvestorId(null);
             }}
             placeholder="Name of the prospect or company"
             className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm focus:border-slate-400 focus:outline-none"
@@ -89,12 +79,12 @@ export default function NewMeetingPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setProspect(ndaCounterpartyName(l));
-                      setNdaId(l.id);
+                      setProspect(investorName(l));
+                      setInvestorId(l.id);
                     }}
                     className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-slate-50"
                   >
-                    <span className="font-medium text-slate-900">{ndaCounterpartyName(l)}</span>
+                    <span className="font-medium text-slate-900">{investorName(l)}</span>
                     <span className="text-xs text-slate-400">In your investor list</span>
                   </button>
                 </li>
@@ -103,7 +93,9 @@ export default function NewMeetingPage() {
           )}
         </div>
         <p className="mt-1.5 text-xs text-slate-500">
-          {ndaId ? "Linked to an investor already in the list." : "Pick a name from the list, or type a new one."}
+          {investorId
+            ? "Linked to an investor already in the list: the recap updates their interest per deal."
+            : "Pick a name from the list, or type a new one."}
         </p>
       </section>
 
