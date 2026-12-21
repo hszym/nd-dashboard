@@ -8,7 +8,12 @@ const PUBLIC_PATHS = ["/login", "/forgot-password", "/reset-password"];
 // /api/agent/ is for Claude on a member's PC: those routes check their own bearer token.
 const PUBLIC_PREFIXES = ["/lp-request/", "/api/lp-requests/", "/api/agent/"];
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+// Publishing a deal's meeting.html from Claude Code: these two routes accept an API token
+// and check it (and the caller's role) themselves, so a request carrying a Bearer token skips
+// the login redirect. Signed-in browser sessions still go through the normal check.
+const BEARER_PATHS = ["/api/presentations", "/api/presentations/upload-url"];
+
+const supabaseUrl =process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!;
 
@@ -41,7 +46,8 @@ export async function proxy(request: NextRequest) {
 
   if (
     PUBLIC_PATHS.includes(pathname) ||
-    PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))
+    PUBLIC_PREFIXES.some((p) => pathname.startsWith(p)) ||
+    (BEARER_PATHS.includes(pathname) && (request.headers.get("authorization") ?? "").startsWith("Bearer "))
   ) {
     return response;
   }
