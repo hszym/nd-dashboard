@@ -26,6 +26,9 @@ export default function LpRequestPage() {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [values, setValues] = useState<LpValues>(emptyLpValues);
   const [website, setWebsite] = useState(""); // honeypot
+  // Missing fields show in red from the start when we already know this investor, or after a failed send.
+  const [prefilled, setPrefilled] = useState(false);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,7 +40,10 @@ export default function LpRequestPage() {
         if (!active) return;
         if (data.state === "open") {
           // Pre-filled with what ND Group already has for this investor.
-          if (data.values) setValues({ ...emptyLpValues, ...data.values });
+          if (data.values) {
+            setValues({ ...emptyLpValues, ...data.values });
+            setPrefilled(true);
+          }
           setView({ kind: "open", dealName: data.dealName ?? null });
         } else {
           setView({
@@ -64,6 +70,7 @@ export default function LpRequestPage() {
     e.preventDefault();
     const problem = validateLp(values, true);
     if (problem) {
+      setTried(true);
       setError(problem);
       return;
     }
@@ -129,7 +136,12 @@ export default function LpRequestPage() {
           </p>
 
           <form onSubmit={submit} className="mt-6 space-y-4">
-            <LpFields values={values} onChange={setValues} strict />
+            {(prefilled || tried) && validateLp(values, true) && (
+              <p className="rounded-2xl bg-red-50 px-4 py-2.5 text-sm text-red-700">
+                Fields in red are still missing. Please fill them in so we can prepare the NDA.
+              </p>
+            )}
+            <LpFields values={values} onChange={setValues} strict flagEmpty={prefilled || tried} />
 
             {/* Honeypot: hidden from people, tempting to bots. */}
             <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">

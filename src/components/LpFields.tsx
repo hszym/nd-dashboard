@@ -25,17 +25,21 @@ export function LpSection({
 export function LpField({
   label,
   required,
+  missing,
   children,
 }: {
   label: string;
   required?: boolean;
+  /** Required and still empty: shown in red. */
+  missing?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-slate-500">
+    <label className={`block ${missing ? "[&_input]:border-red-400 [&_input]:bg-red-50" : ""}`}>
+      <span className={`mb-1 block text-xs font-medium ${missing ? "text-red-600" : "text-slate-500"}`}>
         {label}
-        {required && <span className="text-slate-400"> *</span>}
+        {required && <span className={missing ? "text-red-500" : "text-slate-400"}> *</span>}
+        {missing && <span className="ml-1.5 font-normal">· missing</span>}
       </span>
       {children}
     </label>
@@ -51,13 +55,17 @@ export default function LpFields({
   values,
   onChange,
   strict,
+  flagEmpty = false,
 }: {
   values: LpValues;
   onChange: (next: LpValues) => void;
   strict: boolean;
+  /** Mark every required field that is still empty in red. */
+  flagEmpty?: boolean;
 }) {
   const set = <K extends keyof LpValues>(key: K, value: LpValues[K]) =>
     onChange({ ...values, [key]: value });
+  const flag = (value: string, required: boolean) => flagEmpty && required && !value.trim();
 
   const isCompany = values.counterpartyType === "company";
   const [showSecond, setShowSecond] = useState(
@@ -87,7 +95,7 @@ export default function LpFields({
 
       {isCompany ? (
         <LpSection title="Company details">
-          <LpField label="Company name" required>
+          <LpField label="Company name" required missing={flag(values.companyName, true)}>
             <input
               className="input"
               value={values.companyName}
@@ -96,7 +104,7 @@ export default function LpFields({
             />
           </LpField>
           <div className="grid gap-4 sm:grid-cols-2">
-            <LpField label="Legal form" required={strict}>
+            <LpField label="Legal form" required={strict} missing={flag(values.legalForm, strict)}>
               <input
                 className="input"
                 value={values.legalForm}
@@ -104,7 +112,7 @@ export default function LpFields({
                 placeholder="société anonyme"
               />
             </LpField>
-            <LpField label="Jurisdiction" required={strict}>
+            <LpField label="Jurisdiction" required={strict} missing={flag(values.jurisdiction, strict)}>
               <input
                 className="input"
                 value={values.jurisdiction}
@@ -113,7 +121,7 @@ export default function LpFields({
               />
             </LpField>
           </div>
-          <LpField label="Registered address" required={strict}>
+          <LpField label="Registered address" required={strict} missing={flag(values.placeAddress, strict)}>
             <input
               className="input"
               value={values.placeAddress}
@@ -121,7 +129,7 @@ export default function LpFields({
             />
           </LpField>
           <div className="grid gap-4 sm:grid-cols-3">
-            <LpField label="Registration agency" required={strict}>
+            <LpField label="Registration agency" required={strict} missing={flag(values.registrationAgency, strict)}>
               <input
                 className="input"
                 value={values.registrationAgency}
@@ -129,7 +137,7 @@ export default function LpFields({
                 placeholder="RCS Luxembourg"
               />
             </LpField>
-            <LpField label="Registration number" required={strict}>
+            <LpField label="Registration number" required={strict} missing={flag(values.registrationNumber, strict)}>
               <input
                 className="input"
                 value={values.registrationNumber}
@@ -148,14 +156,14 @@ export default function LpFields({
       ) : (
         <LpSection title="Your details">
           <div className="grid gap-4 sm:grid-cols-2">
-            <LpField label="First name" required={strict}>
+            <LpField label="First name" required={strict} missing={flag(values.firstName, strict)}>
               <input
                 className="input"
                 value={values.firstName}
                 onChange={(e) => set("firstName", e.target.value)}
               />
             </LpField>
-            <LpField label="Last name" required={strict}>
+            <LpField label="Last name" required={strict} missing={flag(values.lastName, strict)}>
               <input
                 className="input"
                 value={values.lastName}
@@ -163,7 +171,7 @@ export default function LpFields({
               />
             </LpField>
           </div>
-          <LpField label="Address" required={strict}>
+          <LpField label="Address" required={strict} missing={flag(values.placeAddress, strict)}>
             <input
               className="input"
               autoComplete="street-address"
@@ -184,14 +192,14 @@ export default function LpFields({
         }
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <LpField label="Name" required={strict && isCompany}>
+          <LpField label="Name" required={strict && isCompany} missing={flag(values.representativeName, strict && isCompany)}>
             <input
               className="input"
               value={values.representativeName}
               onChange={(e) => set("representativeName", e.target.value)}
             />
           </LpField>
-          <LpField label="Position" required={strict && isCompany}>
+          <LpField label="Position" required={strict && isCompany} missing={flag(values.representativePosition, strict && isCompany)}>
             <input
               className="input"
               value={values.representativePosition}
@@ -252,7 +260,7 @@ export default function LpFields({
       </LpSection>
 
       <LpSection title="Contact">
-        <LpField label="Email" required={strict}>
+        <LpField label="Email" required={strict} missing={flag(values.email, strict)}>
           <input
             className="input"
             type="email"
