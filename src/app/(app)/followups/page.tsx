@@ -150,9 +150,17 @@ export default function FollowupsPage() {
                     )}
                   </p>
                 </div>
-                <Link href={`/meetings/${meetingId}`} className="text-xs text-slate-500 underline">
-                  Open the meeting
-                </Link>
+                <div className="flex items-center gap-3">
+                  <Link href={`/meetings/${meetingId}`} className="text-xs text-slate-500 underline">
+                    Open the meeting
+                  </Link>
+                  <Link
+                    href={`/meetings/${meetingId}/followup`}
+                    className="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-700"
+                  >
+                    Write follow-up email
+                  </Link>
+                </div>
               </div>
               {m?.notes && <p className="mt-2 text-sm text-slate-600">{m.notes}</p>}
 

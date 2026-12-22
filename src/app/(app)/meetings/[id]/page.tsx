@@ -447,6 +447,14 @@ function Recap({
         >
           {saving ? "Saving…" : "Save and send to follow-up"}
         </button>
+        {interests.some((i) => i.level !== "not") && (
+          <Link
+            href={`/meetings/${meeting.id}/followup`}
+            className="rounded-full bg-white/80 px-5 py-2.5 text-sm font-medium text-slate-900 hover:bg-white"
+          >
+            Write follow-up email
+          </Link>
+        )}
         <p className="text-xs text-slate-500">
           {saved
             ? `Saved. ${followups} follow-up${followups === 1 ? "" : "s"} for the support team.`
