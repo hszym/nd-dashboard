@@ -17,6 +17,10 @@ export default function NewMeetingPage() {
   const [prospect, setProspect] = useState("");
   const [investorId, setInvestorId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [addInvestor, setAddInvestor] = useState(true);
+  const [kind, setKind] = useState<"company" | "individual">("company");
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,9 +45,36 @@ export default function NewMeetingPage() {
   async function create() {
     setSaving(true);
     setError(null);
+    let linkedId = investorId;
+    if (!linkedId && addInvestor) {
+      const name = prospect.trim();
+      const [first, ...rest] = name.split(/\s+/);
+      const row =
+        kind === "individual"
+          ? { counterparty_type: "individual", first_name: first, last_name: rest.join(" ") || null }
+          : { counterparty_type: "company", company_name: name };
+      const inv = await supabase
+        .from("investors")
+        .insert({ ...row, email: contactEmail.trim() || null, sales_id: userId })
+        .select("id")
+        .single();
+      if (inv.error || !inv.data) {
+        setError(`Could not add them to the investor list: ${inv.error?.message ?? "unknown error"}`);
+        setSaving(false);
+        return;
+      }
+      linkedId = inv.data.id as string;
+      if (kind === "company" && contactName.trim()) {
+        await supabase.from("investor_contacts").insert({
+          investor_id: linkedId,
+          name: contactName.trim(),
+          email: contactEmail.trim() || null,
+        });
+      }
+    }
     const { data, error: err } = await supabase
       .from("meetings")
-      .insert({ prospect_name: prospect.trim(), investor_id: investorId, sales_id: userId, case_ids: picked })
+      .insert({ prospect_name: prospect.trim(), investor_id: linkedId, sales_id: userId, case_ids: picked })
       .select("id")
       .single();
     if (err || !data) {
@@ -97,6 +128,51 @@ export default function NewMeetingPage() {
             ? "Linked to an investor already in the list: the recap updates their interest per deal."
             : "Pick a name from the list, or type a new one."}
         </p>
+        {!investorId && prospect.trim() && (
+          <div className="mt-3 max-w-md space-y-3 rounded-2xl bg-white/60 p-4 text-sm">
+            <label className="flex items-center gap-2 text-slate-800">
+              <input type="checkbox" checked={addInvestor} onChange={(e) => setAddInvestor(e.target.checked)} />
+              Add “{prospect.trim()}” to the investor list
+            </label>
+            {addInvestor && (
+              <>
+                <div className="flex gap-2">
+                  {(["company", "individual"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setKind(k)}
+                      aria-pressed={kind === k}
+                      className={`rounded-full px-3 py-1.5 text-xs font-medium ${
+                        kind === k ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      {k === "company" ? "Company" : "Individual"}
+                    </button>
+                  ))}
+                </div>
+                {kind === "company" && (
+                  <input
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="Contact person (optional)"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-slate-400 focus:outline-none"
+                  />
+                )}
+                <input
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder="Email (optional)"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-slate-400 focus:outline-none"
+                />
+                <p className="text-xs text-slate-500">
+                  Legal details for the NDA can be completed later in Investors.
+                </p>
+              </>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="mt-8">

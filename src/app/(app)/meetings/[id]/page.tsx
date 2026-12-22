@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import DeleteMeetingButton from "@/components/DeleteMeetingButton";
+import { type Investor, investorName } from "@/lib/investors";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import {
@@ -69,11 +70,123 @@ export default function MeetingPage() {
         {meeting.status === "held" ? "Meeting held. Record what they thought." : "Planned meeting."}
       </p>
 
+      <InvestorLinkPanel meeting={meeting} onChange={load} />
+
       {meeting.status === "planned" ? (
         <Prepare meeting={meeting} deals={chosen} presentations={presentations} onChange={load} />
       ) : (
         <Recap meeting={meeting} deals={chosen} interests={interests} onSaved={load} />
       )}
+    </div>
+  );
+}
+
+/** Which investor this meeting is with: pick one from the list, or add the prospect as a new one. */
+function InvestorLinkPanel({ meeting, onChange }: { meeting: Meeting; onChange: () => void }) {
+  const { userId } = useViewer();
+  const [current, setCurrent] = useState<Investor | null>(null);
+  const [all, setAll] = useState<Investor[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    supabase
+      .from("investors")
+      .select("*")
+      .order("updated_at", { ascending: false })
+      .then(({ data }) => {
+        if (!live) return;
+        const list = (data as Investor[]) ?? [];
+        setAll(list);
+        setCurrent(list.find((x) => x.id === meeting.investor_id) ?? null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [meeting.investor_id]);
+
+  async function link(investorId: string | null) {
+    setBusy(true);
+    setError(null);
+    const { error: err } = await supabase.from("meetings").update({ investor_id: investorId }).eq("id", meeting.id);
+    setBusy(false);
+    if (err) return setError(err.message);
+    setEditing(false);
+    onChange();
+  }
+
+  async function addNew() {
+    setBusy(true);
+    setError(null);
+    const name = meeting.prospect_name.trim();
+    const inv = await supabase
+      .from("investors")
+      .insert({ counterparty_type: "company", company_name: name, sales_id: userId })
+      .select("id")
+      .single();
+    if (inv.error || !inv.data) {
+      setBusy(false);
+      return setError(inv.error?.message ?? "Could not add the investor.");
+    }
+    await link(inv.data.id as string);
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      {meeting.investor_id && current && !editing ? (
+        <>
+          <span className="text-slate-500">Investor:</span>
+          <Link href="/investors" className="font-medium text-slate-900 underline">
+            {investorName(current)}
+          </Link>
+          <button type="button" onClick={() => setEditing(true)} className="text-xs text-slate-500 hover:text-slate-800">
+            Change
+          </button>
+        </>
+      ) : !editing && !meeting.investor_id ? (
+        <>
+          <span className="text-slate-500">Not linked to an investor.</span>
+          <button type="button" onClick={() => setEditing(true)} className="text-xs font-medium text-slate-800 underline">
+            Link or add
+          </button>
+        </>
+      ) : null}
+      {editing && (
+        <>
+          <select
+            disabled={busy}
+            defaultValue=""
+            onChange={(e) => e.target.value && link(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Choose an existing investor…</option>
+            {all.map((i) => (
+              <option key={i.id} value={i.id}>
+                {investorName(i)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={addNew}
+            className="rounded-full bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+          >
+            Add “{meeting.prospect_name}” as new
+          </button>
+          {meeting.investor_id && (
+            <button type="button" disabled={busy} onClick={() => link(null)} className="text-xs text-slate-500 hover:text-slate-800">
+              Unlink
+            </button>
+          )}
+          <button type="button" onClick={() => setEditing(false)} className="text-xs text-slate-500 hover:text-slate-800">
+            Cancel
+          </button>
+        </>
+      )}
+      {error && <span className="text-xs text-red-700">{error}</span>}
     </div>
   );
 }
