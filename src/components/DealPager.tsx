@@ -170,9 +170,11 @@ export default function DealPager({
   }
 
   // Shared documents plus the current round's.
-  const activeDocs = activeDocuments(documents, rounds);
-  const done = activeDocs.filter((d) => isDocumentReady(d, activeDocs)).length;
-  const unreviewedCount = documents.filter(isUnreviewed).length;
+  // The overview counts the client documents only: the internal Case Review lives in Details.
+  const activeAll = activeDocuments(documents, rounds);
+  const activeDocs = activeAll.filter((d) => d.type !== "Case Review");
+  const done = activeDocs.filter((d) => isDocumentReady(d, activeAll)).length;
+  const unreviewedCount = documents.filter((d) => d.type !== "Case Review" && isUnreviewed(d)).length;
   const subline = [caseData.sector, caseData.sponsor && `Sponsor: ${caseData.sponsor}`]
     .filter(Boolean)
     .join(" · ");
@@ -216,23 +218,30 @@ export default function DealPager({
     </>
   );
 
-  const documentList = (
-    <DocumentList
-      caseId={caseData.id}
-      documents={caps.seesInternalDocs ? documents : documents.filter((d) => d.type !== "Case Review")}
-      rounds={rounds}
-      editable={caps.canEditContent}
-      showReviews={caps.seesInternalDocs}
-      caseName={caseData.name}
-      folderUrl={caseData.onedrive_url}
-      introEmail={{
-        subject: caseData.intro_email_subject,
-        text: caseData.intro_email_text,
-        html: caseData.intro_email_html,
-      }}
-      onUpdate={onUpdateDocument}
-      onAssigned={onReload}
-    />
+  const documentListProps = {
+    caseId: caseData.id,
+    documents,
+    rounds,
+    editable: caps.canEditContent,
+    showReviews: caps.seesInternalDocs,
+    caseName: caseData.name,
+    folderUrl: caseData.onedrive_url,
+    introEmail: {
+      subject: caseData.intro_email_subject,
+      text: caseData.intro_email_text,
+      html: caseData.intro_email_html,
+    },
+    onUpdate: onUpdateDocument,
+    onAssigned: onReload,
+  };
+
+  const documentList = <DocumentList {...documentListProps} />;
+
+  // The internal Case Review, in Details (never for sales).
+  const caseReview = caps.seesInternalDocs && (
+    <div className={CARD}>
+      <DocumentList {...documentListProps} only="internal" />
+    </div>
   );
 
   const standingDetail = (
@@ -262,8 +271,11 @@ export default function DealPager({
       {canSendNda && (
         <Tile onClick={() => open("nda")} title="Send NDA" subtitle="Create an LP or pick an existing one" />
       )}
-      {!isSales && <DropTile onClick={() => open("add")} label="Drop files or a note for review" />}
     </>
+  );
+
+  const dropTile = !isSales && (
+    <DropTile onClick={() => open("add")} label="Drop files or a note for review" />
   );
 
   const information = (
@@ -368,6 +380,13 @@ export default function DealPager({
       </div>
       <SectionTitle>Investors</SectionTitle>
       {investors}
+      {caseReview && (
+        <>
+          <SectionTitle>Case review</SectionTitle>
+          {caseReview}
+        </>
+      )}
+      {dropTile}
       {toReview && (
         <>
           <SectionTitle>To review</SectionTitle>
@@ -381,6 +400,13 @@ export default function DealPager({
       {information}
       <SectionTitle>Investors</SectionTitle>
       {investors}
+      {caseReview && (
+        <>
+          <SectionTitle>Case review</SectionTitle>
+          {caseReview}
+        </>
+      )}
+      {dropTile}
       {toReview && (
         <>
           <SectionTitle>To review</SectionTitle>

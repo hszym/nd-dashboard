@@ -67,7 +67,10 @@ export default function DocumentList({
   onUpdate,
   onAssigned,
   showReviews = true,
+  only = "client",
 }: {
+  /** "client": everything but the internal Case Review. "internal": just the Case Review. */
+  only?: "client" | "internal";
   /** Review badges and "Mark as reviewed" (the deal team's internal check; not for sales). */
   showReviews?: boolean;
   /** Called after a document was assigned, so the page reloads the (possibly new) row. */
@@ -111,7 +114,10 @@ export default function DocumentList({
   }
 
   // The shared documents, plus the round documents of the round on show.
-  const inView = documents.filter((d) => d.round_id == null || d.round_id === viewRound?.id);
+  const wanted = (d: CaseDocument) => (d.type === "Case Review") === (only === "internal");
+  const inView = documents
+    .filter(wanted)
+    .filter((d) => d.round_id == null || d.round_id === viewRound?.id);
   // The intro email goes out with the current round's PDFs.
   const attach = activeDocuments(documents, rounds);
   async function review(doc: CaseDocument, undo: boolean) {
@@ -142,7 +148,7 @@ export default function DocumentList({
       <div className="space-y-2">
         <div className="flex items-baseline justify-between">
           <span className="text-sm font-medium text-slate-900">
-            {ready} of {inView.length} ready
+            {only === "internal" ? (ready ? "Ready" : "Not ready yet") : `${ready} of ${inView.length} ready`}
           </span>
           {editable && folderUrl && (
             <a
@@ -166,7 +172,9 @@ export default function DocumentList({
         {rounds.length > 1 && (
           <div className="space-y-1.5 pt-1">
             <p className="text-[11px] text-slate-400">
-              Term Sheet, 2-pager and Case Review belong to a funding round.
+              {only === "internal"
+                ? "The Case Review belongs to a funding round."
+                : "Term Sheet and 2-pager belong to a funding round."}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {rounds.map((r) => (
