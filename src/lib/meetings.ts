@@ -63,6 +63,29 @@ export interface MeetingInterest {
   updated_at: string;
 }
 
+export interface ShareLink {
+  url: string;
+  expiresAt: string;
+  count: number;
+  skipped: number;
+}
+
+/** A public 48-hour link to these deals' approved presentations. */
+export async function createShareLink(meetingId: string, caseIds: string[]): Promise<ShareLink> {
+  const res = await fetch("/api/share", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ meetingId, caseIds }),
+  });
+  const body = (await res.json().catch(() => null)) as (ShareLink & { error?: string }) | null;
+  if (!res.ok || !body?.url) throw new Error(body?.error ?? "Could not create the link.");
+  return body;
+}
+
+/** "Friday 25 December at 14:30" */
+export const shareExpiry = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
 /** Up to this size a presentation can be uploaded (matches the bucket limit). */
 export const PRESENTATION_MAX_BYTES = 15 * 1024 * 1024;
 export const PRESENTATIONS_BUCKET = "meeting-presentations";

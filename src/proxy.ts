@@ -6,7 +6,9 @@ const PUBLIC_PATHS = ["/login", "/forgot-password", "/reset-password"];
 // Private single-use links LPs open without an account (the token in the URL
 // is the credential); the API routes behind them only touch that one request.
 // /api/agent/ is for Claude on a member's PC: those routes check their own bearer token.
-const PUBLIC_PREFIXES = ["/lp-request/", "/api/lp-requests/", "/api/agent/"];
+// /s/ and /api/share/<token>/ are the 48-hour presentation links, checked by their signature.
+// Creating one (POST /api/share, no trailing slash) still needs a session.
+const PUBLIC_PREFIXES = ["/lp-request/", "/api/lp-requests/", "/api/agent/", "/s/", "/api/share/"];
 
 // Publishing a deal's meeting.html from Claude Code: these two routes accept an API token
 // and check it (and the caller's role) themselves, so a request carrying a Bearer token skips

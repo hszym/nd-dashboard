@@ -11,7 +11,7 @@ import {
   type DocumentType,
   type Nda,
 } from "@/lib/supabase";
-import type { Meeting, MeetingInterest } from "@/lib/meetings";
+import { createShareLink, shareExpiry, type Meeting, type MeetingInterest } from "@/lib/meetings";
 import { investorName, type Investor, type InvestorContact } from "@/lib/investors";
 import { attachmentFileName, buildIntroEml } from "@/lib/intro-email";
 import { useDeals, type DealLite } from "@/lib/use-deals";
@@ -341,6 +341,14 @@ export default function FollowupEmailPage() {
             // Switching format or deals starts from the suggested text again.
             key={`${mode}:${list.map((r) => r.deal.id).join(",")}`}
             suggested={draft(list)}
+            linkText={
+              list.some((r) => presentations[r.deal.id]?.status === "approved")
+                ? async () => {
+                    const link = await createShareLink(meeting.id, list.map((r) => r.deal.id));
+                    return `You can also view the presentation${link.count === 1 ? "" : "s"} online until ${shareExpiry(link.expiresAt)}:\n${link.url}`;
+                  }
+                : null
+            }
             to={recipient}
             files={ready ? docs.map((d) => files[d.id] as File) : null}
             onDone={
@@ -367,8 +375,11 @@ function EmailDraft({
   to,
   files,
   onDone,
+  linkText,
 }: {
   suggested: { subject: string; body: string };
+  /** Creates a 48-hour link and returns the paragraph for it; null when there is nothing to link. */
+  linkText: (() => Promise<string>) | null;
   to: string;
   /** Null while the PDFs are still downloading (or one failed). */
   files: File[] | null;
@@ -380,8 +391,29 @@ function EmailDraft({
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [link, setLink] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
+
+  // The link goes just before the closing lines.
+  const withLink = (text: string, paragraph: string) => {
+    const at = text.lastIndexOf("\n\nI remain");
+    return at < 0 ? `${text}\n\n${paragraph}` : `${text.slice(0, at)}\n\n${paragraph}${text.slice(at)}`;
+  };
+
   const subject = subjectEdit ?? suggested.subject;
-  const body = bodyEdit ?? suggested.body;
+  const body = bodyEdit ?? (link ? withLink(suggested.body, link) : suggested.body);
+
+  async function addLink() {
+    setLinking(true);
+    try {
+      const paragraph = await linkText!();
+      setLink(paragraph);
+      if (bodyEdit !== null) setBody(withLink(bodyEdit, paragraph));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not create the link.");
+    }
+    setLinking(false);
+  }
   const size = files?.reduce((sum, f) => sum + f.size, 0) ?? 0;
 
   async function downloadEml(list: File[]) {
@@ -460,6 +492,16 @@ function EmailDraft({
         </button>
       )}
 
+      {linkText && !link && (
+        <button
+          type="button"
+          disabled={linking}
+          onClick={addLink}
+          className="mt-2 block text-xs font-medium text-slate-800 underline disabled:opacity-40"
+        >
+          {linking ? "Creating the link…" : "Add a 48 h link to the presentations"}
+        </button>
+      )}
       <p className="mt-2 text-xs text-slate-500">
         {!files
           ? "Preparing the PDFs…"

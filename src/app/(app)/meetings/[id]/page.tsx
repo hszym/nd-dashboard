@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import DeleteMeetingButton from "@/components/DeleteMeetingButton";
+import ShareLinkButton from "@/components/ShareLinkButton";
 import { type Investor, investorName } from "@/lib/investors";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -71,6 +72,7 @@ export default function MeetingPage() {
       </p>
 
       <InvestorLinkPanel meeting={meeting} onChange={load} />
+      <ShareLinkButton meetingId={meeting.id} caseIds={meeting.case_ids} />
 
       {meeting.status === "planned" ? (
         <Prepare meeting={meeting} deals={chosen} presentations={presentations} onChange={load} />
