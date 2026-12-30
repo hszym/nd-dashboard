@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { createShareToken, SHARE_HOURS } from "@/lib/share-link";
+import { createShare, SHARE_HOURS } from "@/lib/share-link";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -29,14 +29,14 @@ export async function POST(request: NextRequest) {
   }
 
   const expires = Math.floor(Date.now() / 1000) + SHARE_HOURS * 3600;
-  let token: string;
+  let code: string;
   try {
-    token = createShareToken({ c: approved, n: meeting.data.prospect_name as string, e: expires });
+    code = await createShare({ c: approved, n: meeting.data.prospect_name as string, e: expires }, user.user.id);
   } catch {
-    return NextResponse.json({ error: "Not configured on the server." }, { status: 503 });
+    return NextResponse.json({ error: "Could not create the link." }, { status: 503 });
   }
   return NextResponse.json({
-    url: `${request.nextUrl.origin}/s/${token}`,
+    url: `${request.nextUrl.origin}/s/${code}`,
     expiresAt: new Date(expires * 1000).toISOString(),
     count: approved.length,
     skipped: asked.length - approved.length,

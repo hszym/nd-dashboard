@@ -1,8 +1,8 @@
 // Public 48-hour links to meeting presentations. Server only.
-// The link carries what it opens and when it expires, signed so neither can be changed.
-// Nothing is stored: to cut a link off early, set the deal's presentation back to draft.
+// A link is a short random code; what it opens and when it expires are in the table `share_links`.
+// To cut a link off early, delete its row or set the deal's presentation back to draft.
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 
 export const SHARE_HOURS = 48;
@@ -23,13 +23,40 @@ function sign(data: string): Buffer {
   return createHmac("sha256", `presentation-share:${secret}`).update(data).digest();
 }
 
-export function createShareToken(payload: SharePayload): string {
-  const data = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `${data}.${sign(data).toString("base64url")}`;
+/** Stores a new link and returns its code (11 characters, 64 random bits). */
+export async function createShare(payload: SharePayload, userId: string): Promise<string> {
+  const admin = createSupabaseAdminClient();
+  // Expired links are of no further use.
+  await admin.from("share_links").delete().lt("expires_at", new Date().toISOString());
+  const code = randomBytes(8).toString("base64url");
+  const { error } = await admin.from("share_links").insert({
+    code,
+    case_ids: payload.c,
+    prepared_for: payload.n,
+    expires_at: new Date(payload.e * 1000).toISOString(),
+    created_by: userId,
+  });
+  if (error) throw new Error(error.message);
+  return code;
 }
 
-/** The payload of a genuine, unexpired token; otherwise null. */
-export function readShareToken(token: string): SharePayload | null {
+/** What a genuine, unexpired link opens; otherwise null. */
+export async function readShare(token: string): Promise<SharePayload | null> {
+  // The first links were long signed tokens (with a dot); they die within 48 hours of the change.
+  if (token.includes(".")) return readSignedToken(token);
+  if (!/^[\w-]{11}$/.test(token) || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const { data } = await createSupabaseAdminClient()
+    .from("share_links")
+    .select("case_ids, prepared_for, expires_at")
+    .eq("code", token)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  return data
+    ? { c: data.case_ids as string[], n: data.prepared_for as string, e: Date.parse(data.expires_at) / 1000 }
+    : null;
+}
+
+function readSignedToken(token: string): SharePayload | null {
   const [data, mac, extra] = token.split(".");
   // Without the server key no link can be genuine.
   if (!data || !mac || extra !== undefined || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;

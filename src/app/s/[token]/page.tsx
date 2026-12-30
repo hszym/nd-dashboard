@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { readShareToken, sharedDeals } from "@/lib/share-link";
+import { readShare, sharedDeals } from "@/lib/share-link";
 import SharedPresentations from "@/components/SharedPresentations";
 
 export const metadata: Metadata = {
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 /** Public, no account: what a prospect sees when they open a 48-hour link. */
 export default async function SharePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const share = readShareToken(token);
+  const share = await readShare(token);
   const deals = share ? await sharedDeals(share.c) : [];
 
   if (!share || deals.length === 0) {

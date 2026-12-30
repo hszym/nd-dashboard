@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readShareToken, sharedDeals } from "@/lib/share-link";
+import { readShare, sharedDeals } from "@/lib/share-link";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { PRESENTATIONS_BUCKET } from "@/lib/meetings";
 
-// Public: one presentation behind a share link. The signed token is the credential.
+// Public: one presentation behind a share link. The code in the URL is the credential.
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ token: string; caseId: string }> }) {
   const { token, caseId } = await params;
   const gone = () => NextResponse.json({ error: "This link has expired." }, { status: 404 });
 
-  const share = readShareToken(token);
+  const share = await readShare(token);
   if (!share || !share.c.includes(caseId)) return gone();
   const [deal] = await sharedDeals([caseId]);
   if (!deal) return gone();
