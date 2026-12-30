@@ -7,6 +7,7 @@ import type { Meeting } from "@/lib/meetings";
 import { loadTeam, type TeamMember } from "@/lib/tasks";
 import { useViewer } from "@/lib/viewer";
 import DeleteMeetingButton from "@/components/DeleteMeetingButton";
+import RestartMeetingButton from "@/components/RestartMeetingButton";
 
 /** Prospect meetings: the salesperson's own, or everyone's for the deal team. */
 export default function MeetingsPage() {
@@ -102,6 +103,16 @@ export default function MeetingsPage() {
                 {m.status === "held" ? "Held" : "Planned"}
               </span>
             </Link>
+            {m.status === "held" && (m.sales_id === userId || caps.canEditContent) && (
+              <RestartMeetingButton
+                meetingId={m.id}
+                onRestarted={() =>
+                  setMeetings((list) =>
+                    (list ?? []).map((x) => (x.id === m.id ? { ...x, status: "planned", held_at: null } : x))
+                  )
+                }
+              />
+            )}
             {(m.sales_id === userId || caps.canEditContent) && (
               <DeleteMeetingButton
                 meetingId={m.id}

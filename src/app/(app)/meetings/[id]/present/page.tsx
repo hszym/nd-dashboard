@@ -57,6 +57,11 @@ export default function PresentPage() {
       setMeeting(m.data as Meeting);
       local.current = readMeetingState(id);
       const server = ((i.data ?? []) as { case_id: string }[]).map((x) => x.case_id);
+      // A meeting restarted from another device: forget this one's old "End meeting".
+      if ((m.data as Meeting).status === "planned" && local.current.ended && !local.current.dirty) {
+        local.current = { ...local.current, ended: false };
+        writeMeetingState(id, local.current);
+      }
       const mine = local.current;
       setFlagged([...new Set([...server, ...mine.flagged])].filter((c) => !mine.unflagged.includes(c)));
     });

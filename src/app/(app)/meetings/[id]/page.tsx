@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import DeleteMeetingButton from "@/components/DeleteMeetingButton";
 import ShareLinkButton from "@/components/ShareLinkButton";
+import RestartMeetingButton from "@/components/RestartMeetingButton";
 import { type Investor, investorName } from "@/lib/investors";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -60,11 +61,14 @@ export default function MeetingPage() {
         <Link href="/meetings" className="text-sm text-slate-500 hover:text-slate-800">
           ← Meetings
         </Link>
-        <DeleteMeetingButton
-          meetingId={meeting.id}
-          prospect={meeting.prospect_name}
-          onDeleted={() => router.replace("/meetings")}
-        />
+        <div className="flex flex-wrap items-center gap-1">
+          {meeting.status === "held" && <RestartMeetingButton meetingId={meeting.id} onRestarted={load} />}
+          <DeleteMeetingButton
+            meetingId={meeting.id}
+            prospect={meeting.prospect_name}
+            onDeleted={() => router.replace("/meetings")}
+          />
+        </div>
       </div>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{meeting.prospect_name}</h1>
       <p className="mt-1 text-sm text-slate-500">
